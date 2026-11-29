@@ -1,0 +1,369 @@
+package com.example.campusfix.ui.admin
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Apartment
+import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.ConfirmationNumber
+import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.filled.Engineering
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.example.campusfix.AppContainer
+import com.example.campusfix.data.model.AppUser
+import com.example.campusfix.ui.auth.ChangePasswordScreen
+import com.example.campusfix.ui.auth.ChangePasswordViewModel
+import com.example.campusfix.ui.common.MessageBox
+import com.example.campusfix.ui.common.ProfileScreen
+import com.example.campusfix.ui.common.ScreenScaffold
+import com.example.campusfix.ui.common.vmFactory
+
+private object AdminRoutes {
+    const val DASHBOARD = "admin_dashboard"
+    const val TICKETS = "admin_tickets"
+    const val MANAGE = "admin_manage"
+    const val PROFILE = "admin_profile"
+
+    const val BLOCKS = "admin_blocks"
+    const val BLOCK_DETAIL = "admin_block/{blockId}"
+    const val CATEGORIES = "admin_categories"
+    const val CATEGORY_DETAIL = "admin_category/{categoryId}"
+    const val SLA = "admin_sla"
+    const val TECHNICIANS = "admin_technicians"
+    const val CREATE_TECHNICIAN = "admin_create_technician"
+    const val STUDENTS = "admin_students"
+    const val CHANGE_PASSWORD = "admin_change_password"
+
+    fun blockDetail(id: String) = "admin_block/$id"
+    fun categoryDetail(id: String) = "admin_category/$id"
+}
+
+private data class AdminTab(val route: String, val label: String, val icon: ImageVector)
+
+private val adminTabs = listOf(
+    AdminTab(AdminRoutes.DASHBOARD, "Dashboard", Icons.Filled.Dashboard),
+    AdminTab(AdminRoutes.TICKETS, "Tickets", Icons.Filled.ConfirmationNumber),
+    AdminTab(AdminRoutes.MANAGE, "Manage", Icons.Filled.Settings),
+    AdminTab(AdminRoutes.PROFILE, "Profile", Icons.Filled.Person)
+)
+
+private val topLevelRoutes = adminTabs.map { it.route }.toSet()
+
+@Composable
+fun AdminShell(
+    user: AppUser,
+    container: AppContainer,
+    onLogout: () -> Unit
+) {
+    val nav = rememberNavController()
+    val backStack by nav.currentBackStackEntryAsState()
+    val currentRoute = backStack?.destination?.route
+
+    Scaffold(
+        contentWindowInsets = WindowInsets.navigationBars,
+        bottomBar = {
+            if (currentRoute in topLevelRoutes) {
+                NavigationBar {
+                    adminTabs.forEach { tab ->
+                        NavigationBarItem(
+                            selected = currentRoute == tab.route,
+                            onClick = {
+                                nav.navigate(tab.route) {
+                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
+                                }
+                            },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) }
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        NavHost(
+            navController = nav,
+            startDestination = AdminRoutes.DASHBOARD,
+            modifier = Modifier.padding(innerPadding)
+        ) {
+            composable(AdminRoutes.DASHBOARD) {
+                AdminDashboardStub(user = user)
+            }
+
+            composable(AdminRoutes.TICKETS) {
+                AdminTicketsStub()
+            }
+
+            composable(AdminRoutes.MANAGE) {
+                AdminManageScreen(
+                    onBlocks = { nav.navigate(AdminRoutes.BLOCKS) },
+                    onCategories = { nav.navigate(AdminRoutes.CATEGORIES) },
+                    onSla = { nav.navigate(AdminRoutes.SLA) },
+                    onTechnicians = { nav.navigate(AdminRoutes.TECHNICIANS) },
+                    onStudents = { nav.navigate(AdminRoutes.STUDENTS) }
+                )
+            }
+
+            composable(AdminRoutes.PROFILE) {
+                ProfileScreen(
+                    user = user,
+                    onChangePassword = { nav.navigate(AdminRoutes.CHANGE_PASSWORD) },
+                    onLogout = onLogout
+                )
+            }
+
+            composable(AdminRoutes.CHANGE_PASSWORD) {
+                val vm: ChangePasswordViewModel = viewModel(
+                    factory = vmFactory { ChangePasswordViewModel(container.authRepo) }
+                )
+                ChangePasswordScreen(
+                    vm = vm,
+                    userName = user.name,
+                    forced = false,
+                    onDone = { nav.popBackStack() },
+                    onLogout = onLogout,
+                    onBack = { nav.popBackStack() }
+                )
+            }
+
+            // ------------------------------------------------ master data
+
+            composable(AdminRoutes.BLOCKS) {
+                val vm: BlocksViewModel = viewModel(
+                    factory = vmFactory { BlocksViewModel(container.masterDataRepo) }
+                )
+                BlocksScreen(
+                    vm = vm,
+                    onBack = { nav.popBackStack() },
+                    onOpenBlock = { id -> nav.navigate(AdminRoutes.blockDetail(id)) }
+                )
+            }
+
+            composable(
+                route = AdminRoutes.BLOCK_DETAIL,
+                arguments = listOf(navArgument("blockId") { type = NavType.StringType })
+            ) { entry ->
+                val blockId = entry.arguments?.getString("blockId").orEmpty()
+                val vm: BlockDetailViewModel = viewModel(
+                    key = "block_$blockId",
+                    factory = vmFactory { BlockDetailViewModel(blockId, container.masterDataRepo) }
+                )
+                BlockDetailScreen(vm = vm, onBack = { nav.popBackStack() })
+            }
+
+            composable(AdminRoutes.CATEGORIES) {
+                val vm: CategoriesViewModel = viewModel(
+                    factory = vmFactory { CategoriesViewModel(container.masterDataRepo) }
+                )
+                CategoriesScreen(
+                    vm = vm,
+                    onBack = { nav.popBackStack() },
+                    onOpen = { id -> nav.navigate(AdminRoutes.categoryDetail(id)) }
+                )
+            }
+
+            composable(
+                route = AdminRoutes.CATEGORY_DETAIL,
+                arguments = listOf(navArgument("categoryId") { type = NavType.StringType })
+            ) { entry ->
+                val catId = entry.arguments?.getString("categoryId").orEmpty()
+                val vm: CategoryDetailViewModel = viewModel(
+                    key = "category_$catId",
+                    factory = vmFactory { CategoryDetailViewModel(catId, container.masterDataRepo) }
+                )
+                CategoryDetailScreen(vm = vm, onBack = { nav.popBackStack() })
+            }
+
+            composable(AdminRoutes.SLA) {
+                val vm: SlaViewModel = viewModel(
+                    factory = vmFactory { SlaViewModel(container.masterDataRepo) }
+                )
+                SlaScreen(vm = vm, onBack = { nav.popBackStack() })
+            }
+
+            // ------------------------------------------------------ users
+
+            composable(AdminRoutes.TECHNICIANS) {
+                val vm: TechniciansViewModel = viewModel(
+                    factory = vmFactory {
+                        TechniciansViewModel(container.userAdminRepo, container.masterDataRepo)
+                    }
+                )
+                TechniciansScreen(
+                    vm = vm,
+                    onBack = { nav.popBackStack() },
+                    onAdd = { nav.navigate(AdminRoutes.CREATE_TECHNICIAN) }
+                )
+            }
+
+            composable(AdminRoutes.CREATE_TECHNICIAN) {
+                val vm: CreateTechnicianViewModel = viewModel(
+                    factory = vmFactory {
+                        CreateTechnicianViewModel(container.userAdminRepo, container.masterDataRepo)
+                    }
+                )
+                CreateTechnicianScreen(vm = vm, onBack = { nav.popBackStack() })
+            }
+
+            composable(AdminRoutes.STUDENTS) {
+                val vm: StudentsViewModel = viewModel(
+                    factory = vmFactory { StudentsViewModel(container.userAdminRepo) }
+                )
+                StudentsScreen(vm = vm, onBack = { nav.popBackStack() })
+            }
+        }
+    }
+}
+
+@Composable
+private fun AdminDashboardStub(user: AppUser) {
+    ScreenScaffold(title = "Dashboard") { padding ->
+        Column(
+            modifier = Modifier
+                .padding(padding)
+                .fillMaxSize()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "Welcome, ${user.name}",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text("Login ID: ${user.regNo}")
+                    Text(
+                        "Use the Manage tab to set up hostel blocks, rooms, categories, SLA hours, and technicians.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+            Text(
+                "Live KPIs, SLA charts, and technician leaderboards arrive in Phase 11.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    }
+}
+
+@Composable
+private fun AdminTicketsStub() {
+    ScreenScaffold(title = "Tickets") { padding ->
+        MessageBox(
+            text = "Ticket triage queue, assignment, and duplicate merging arrive in Phase 8.",
+            modifier = Modifier.padding(padding)
+        )
+    }
+}
+
+@Composable
+private fun AdminManageScreen(
+    onBlocks: () -> Unit,
+    onCategories: () -> Unit,
+    onSla: () -> Unit,
+    onTechnicians: () -> Unit,
+    onStudents: () -> Unit
+) {
+    ScreenScaffold(title = "Manage") { padding ->
+        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+            item {
+                ManageRow(
+                    icon = Icons.Filled.Apartment,
+                    title = "Blocks & areas",
+                    subtitle = "Hostels, academic blocks, floors, rooms and common areas",
+                    onClick = onBlocks
+                )
+                HorizontalDivider()
+            }
+            item {
+                ManageRow(
+                    icon = Icons.Filled.Category,
+                    title = "Categories",
+                    subtitle = "Issue categories, sub-categories and default taxonomy",
+                    onClick = onCategories
+                )
+                HorizontalDivider()
+            }
+            item {
+                ManageRow(
+                    icon = Icons.Filled.Schedule,
+                    title = "SLA settings",
+                    subtitle = "Resolution hour limits per priority",
+                    onClick = onSla
+                )
+                HorizontalDivider()
+            }
+            item {
+                ManageRow(
+                    icon = Icons.Filled.Engineering,
+                    title = "Technicians",
+                    subtitle = "Create technician logins, edit skills and active status",
+                    onClick = onTechnicians
+                )
+                HorizontalDivider()
+            }
+            item {
+                ManageRow(
+                    icon = Icons.Filled.People,
+                    title = "Students",
+                    subtitle = "Search registered students and manage account access",
+                    onClick = onStudents
+                )
+                HorizontalDivider()
+            }
+        }
+    }
+}
+
+@Composable
+private fun ManageRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit
+) {
+    ListItem(
+        leadingContent = { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        headlineContent = { Text(title) },
+        supportingContent = { Text(subtitle) },
+        trailingContent = {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null)
+        },
+        modifier = Modifier.clickable(onClick = onClick)
+    )
+}
