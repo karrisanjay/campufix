@@ -23,9 +23,10 @@ import com.example.campusfix.ui.auth.SessionState
 import com.example.campusfix.ui.auth.SessionViewModel
 import com.example.campusfix.ui.auth.SplashScreen
 import com.example.campusfix.ui.common.vmFactory
-import com.example.campusfix.ui.home.StudentHomeScreen
+//import com.example.campusfix.ui.home.StudentHomeScreen
 import com.example.campusfix.ui.home.TechnicianHomeScreen
 import com.example.campusfix.ui.admin.AdminShell
+import com.example.campusfix.ui.student.StudentShell
 
 @Composable
 fun AppNavHost(sessionVm: SessionViewModel, container: AppContainer) {
@@ -123,7 +124,11 @@ fun AppNavHost(sessionVm: SessionViewModel, container: AppContainer) {
         composable(Routes.STUDENT_HOME) {
             val user = (session as? SessionState.Ready)?.user
             if (user != null && user.role == Role.STUDENT) {
-                StudentHomeScreen(user = user, onLogout = sessionVm::logout)
+                StudentShell(
+                    user = user,
+                    container = container,
+                    onLogout = sessionVm::logout
+                )
             }
         }
 
