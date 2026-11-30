@@ -42,6 +42,8 @@ data class Survey(
 
 data class SurveyResponse(
     val answers: Map<String, Any> = emptyMap(),
+    val name: String = "",       // empty when the survey is anonymous
+    val regNo: String = "",
     @ServerTimestamp val at: Timestamp? = null
 )
 

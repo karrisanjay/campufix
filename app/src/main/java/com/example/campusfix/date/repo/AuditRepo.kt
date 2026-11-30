@@ -1,9 +1,15 @@
 package com.example.campusfix.data.repo
 
+import com.example.campusfix.data.model.AuditLog
 import com.example.campusfix.data.model.Paths
+import com.example.campusfix.util.AppResult
+import com.example.campusfix.util.safeCall
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import kotlinx.coroutines.tasks.await
 
 class AuditRepo(
     private val auth: FirebaseAuth,
@@ -22,5 +28,13 @@ class AuditRepo(
                 "at" to FieldValue.serverTimestamp()
             )
         )
+    }
+
+    suspend fun latest(limit: Long = 100): AppResult<List<AuditLog>> = safeCall {
+        db.collection(Paths.AUDIT_LOGS)
+            .orderBy("at", Query.Direction.DESCENDING)
+            .limit(limit)
+            .get().await()
+            .toObjects(AuditLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
     }
 }

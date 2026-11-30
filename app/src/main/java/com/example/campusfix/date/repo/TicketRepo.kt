@@ -25,6 +25,10 @@ import kotlinx.coroutines.tasks.await
 import java.security.SecureRandom
 import java.util.Calendar
 import java.util.Date
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import com.example.campusfix.data.model.TicketFeedback
 
 data class TicketDraft(
     val categoryId: String,
@@ -37,7 +41,13 @@ data class TicketDraft(
     val roomNo: String,
     val isCommonArea: Boolean,
     val description: String,
-    val photos: List<ByteArray>
+    val photos: List<ByteArray>,
+    val priority: String = Priority.MEDIUM,
+    val aiCategory: String = "",
+    val aiPriority: String = "",
+    val aiConfidence: Double = 0.0,
+    val aiReason: String = "",
+    val isEmergency: Boolean = false
 )
 
 data class CreatedTicket(
@@ -68,7 +78,7 @@ class TicketRepo(private val db: FirebaseFirestore) {
             val ticketRef = db.collection(Paths.TICKETS).document()
             val counterRef = db.collection(Paths.COUNTERS).document(Paths.TICKET_COUNTER_DOC)
             val pin = "%06d".format(SecureRandom().nextInt(1_000_000))
-            val priority = Priority.MEDIUM
+            val priority = draft.priority
             val dueAt = Timestamp(Date(System.currentTimeMillis() + sla.hoursFor(priority) * 3_600_000L))
             val year = Calendar.getInstance().get(Calendar.YEAR)
 
@@ -141,11 +151,11 @@ class TicketRepo(private val db: FirebaseFirestore) {
         "photoCount" to d.photos.size,
         "status" to TicketStatus.SUBMITTED,
         "priority" to priority,
-        "aiCategory" to "",
-        "aiPriority" to "",
-        "aiConfidence" to 0.0,
-        "aiReason" to "",
-        "isEmergency" to false,
+        "aiCategory" to d.aiCategory,
+        "aiPriority" to d.aiPriority,
+        "aiConfidence" to d.aiConfidence,
+        "aiReason" to d.aiReason,
+        "isEmergency" to d.isEmergency,
         "assignedTo" to null,
         "assignedToName" to "",
         "assignedAt" to null,
@@ -340,6 +350,90 @@ class TicketRepo(private val db: FirebaseFirestore) {
         )
         batch.commit().await()
         Unit
+    }
+    // --------------------------------------------------------------- duplicates
+
+    /** Open tickets in the same block + floor, in one of [categoryIds], created in the last 7 days. */
+    suspend fun findSimilarOpen(
+        blockId: String, floor: Int, categoryIds: Set<String>
+    ): AppResult<List<Ticket>> = safeCall {
+        val since = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+        val all = coroutineScope {
+            TicketStatus.OPEN.map { status ->
+                async {
+                    db.collection(Paths.TICKETS)
+                        .whereEqualTo("blockId", blockId)
+                        .whereEqualTo("floor", floor)
+                        .whereEqualTo("status", status)
+                        .get().await()
+                        .toObjects(Ticket::class.java)
+                }
+            }.awaitAll().flatten()
+        }
+        all.filter {
+            it.categoryId in categoryIds &&
+                    (it.createdAt?.toDate()?.time ?: Long.MAX_VALUE) >= since
+        }.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+    }
+
+    /** "Me too": joins another student's open ticket. The rules allow exactly +1 and only once per student. */
+    suspend fun addMeToo(ticketId: String, uid: String): AppResult<Unit> = safeCall {
+        db.collection(Paths.TICKETS).document(ticketId).update(
+            mapOf(
+                "affectedCount" to FieldValue.increment(1),
+                "reporters" to FieldValue.arrayUnion(uid),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+        ).await()
+        Unit
+    }
+
+    // ------------------------------------------------------------------ feedback
+
+    /** Rating + feedback document + timeline entry + technician notification, in one batch. */
+    suspend fun submitFeedback(
+        t: Ticket, user: AppUser, rating: Int, tags: List<String>, comment: String, fixed: Boolean
+    ): AppResult<Unit> = safeCall {
+        require(rating in 1..5) { "Choose 1 to 5 stars." }
+        val ref = db.collection(Paths.TICKETS).document(t.id)
+        val b = db.batch()
+        b.update(ref, mapOf("rating" to rating, "updatedAt" to FieldValue.serverTimestamp()))
+        b.set(
+            ref.collection(Paths.FEEDBACK).document(Paths.FEEDBACK_DOC),
+            mapOf(
+                "rating" to rating,
+                "tags" to tags,
+                "comment" to comment.trim(),
+                "fixed" to fixed,
+                "at" to FieldValue.serverTimestamp()
+            )
+        )
+        b.set(
+            ref.collection(Paths.TIMELINE).document(),
+            timelineMap("Rated", user, "$rating of 5" + if (fixed) "" else " (not fixed)")
+        )
+        t.assignedTo?.let { techUid ->
+            b.set(
+                db.collection(Paths.NOTIFICATIONS).document(techUid).collection(Paths.ITEMS).document(),
+                mapOf(
+                    "title" to "New rating",
+                    "body" to "${t.ticketNo} was rated $rating/5.",
+                    "type" to "rating",
+                    "ticketId" to t.id,
+                    "read" to false,
+                    "at" to FieldValue.serverTimestamp()
+                )
+            )
+        }
+        b.commit().await()
+        Unit
+    }
+
+    suspend fun getFeedback(ticketId: String): AppResult<TicketFeedback?> = safeCall {
+        db.collection(Paths.TICKETS).document(ticketId)
+            .collection(Paths.FEEDBACK).document(Paths.FEEDBACK_DOC)
+            .get().await()
+            .toObject(TicketFeedback::class.java)
     }
 
     // ------------------------------------------------------------------ errors

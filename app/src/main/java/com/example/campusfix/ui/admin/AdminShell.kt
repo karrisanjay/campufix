@@ -42,6 +42,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.campusfix.ui.student.TicketDetailViewModel
 import com.example.campusfix.AppContainer
 import com.example.campusfix.data.model.AppUser
 import com.example.campusfix.ui.auth.ChangePasswordScreen
@@ -66,9 +67,16 @@ private object AdminRoutes {
     const val CREATE_TECHNICIAN = "admin_create_technician"
     const val STUDENTS = "admin_students"
     const val CHANGE_PASSWORD = "admin_change_password"
-
+    const val TICKET_DETAIL = "admin_ticket/{ticketId}"
+    const val AUDIT = "admin_audit"
+    const val SURVEYS = "admin_surveys"
+    const val SURVEY_CREATE = "admin_survey_create"
+    const val SURVEY_RESULTS = "admin_survey/{surveyId}"
+    const val OFFICE_FEEDBACK = "admin_office_feedback"
+    fun ticketDetail(id: String) = "admin_ticket/$id"
     fun blockDetail(id: String) = "admin_block/$id"
     fun categoryDetail(id: String) = "admin_category/$id"
+    fun surveyResults(id: String) = "admin_survey/$id"
 }
 
 private data class AdminTab(val route: String, val label: String, val icon: ImageVector)
@@ -125,7 +133,45 @@ fun AdminShell(
             }
 
             composable(AdminRoutes.TICKETS) {
-                AdminTicketsStub()
+                val vm: AdminTicketsViewModel = viewModel(
+                    factory = vmFactory { AdminTicketsViewModel(user, container.adminTicketRepo) }
+                )
+                AdminTicketsScreen(
+                    vm = vm,
+                    onOpenTicket = { id -> nav.navigate(AdminRoutes.ticketDetail(id)) }
+                )
+            }
+
+            composable(
+                route = AdminRoutes.TICKET_DETAIL,
+                arguments = listOf(navArgument("ticketId") { type = NavType.StringType })
+            ) { entry ->
+                val ticketId = entry.arguments?.getString("ticketId").orEmpty()
+                val detailVm: TicketDetailViewModel = viewModel(
+                    key = "admin_detail_$ticketId",
+                    factory = vmFactory { TicketDetailViewModel(ticketId, user, container.ticketRepo) }
+                )
+                val actionsVm: AdminTicketActionsViewModel = viewModel(
+                    key = "admin_actions_$ticketId",
+                    factory = vmFactory {
+                        AdminTicketActionsViewModel(
+                            user, container.adminTicketRepo, container.userAdminRepo, container.masterDataRepo
+                        )
+                    }
+                )
+                AdminTicketDetailScreen(
+                    detailVm = detailVm,
+                    actionsVm = actionsVm,
+                    admin = user,
+                    onBack = { nav.popBackStack() }
+                )
+            }
+
+            composable(AdminRoutes.AUDIT) {
+                val vm: AuditLogViewModel = viewModel(
+                    factory = vmFactory { AuditLogViewModel(container.auditRepo) }
+                )
+                AuditLogScreen(vm = vm, onBack = { nav.popBackStack() })
             }
 
             composable(AdminRoutes.MANAGE) {
@@ -134,7 +180,10 @@ fun AdminShell(
                     onCategories = { nav.navigate(AdminRoutes.CATEGORIES) },
                     onSla = { nav.navigate(AdminRoutes.SLA) },
                     onTechnicians = { nav.navigate(AdminRoutes.TECHNICIANS) },
-                    onStudents = { nav.navigate(AdminRoutes.STUDENTS) }
+                    onStudents = { nav.navigate(AdminRoutes.STUDENTS) },
+                    onAudit = { nav.navigate(AdminRoutes.AUDIT) },
+                    onSurveys = { nav.navigate(AdminRoutes.SURVEYS) },
+                    onOfficeFeedback = { nav.navigate(AdminRoutes.OFFICE_FEEDBACK) }
                 )
             }
 
@@ -245,6 +294,37 @@ fun AdminShell(
                 )
                 StudentsScreen(vm = vm, onBack = { nav.popBackStack() })
             }
+            composable(AdminRoutes.SURVEYS) {
+                val vm: SurveysViewModel = viewModel(factory = vmFactory { SurveysViewModel(container.surveyRepo) })
+                SurveysScreen(
+                    vm = vm, onBack = { nav.popBackStack() },
+                    onCreate = { nav.navigate(AdminRoutes.SURVEY_CREATE) },
+                    onOpen = { id -> nav.navigate(AdminRoutes.surveyResults(id)) }
+                )
+            }
+            composable(AdminRoutes.SURVEY_CREATE) {
+                val vm: CreateSurveyViewModel = viewModel(
+                    factory = vmFactory { CreateSurveyViewModel(user, container.surveyRepo, container.masterDataRepo) }
+                )
+                CreateSurveyScreen(vm = vm, onBack = { nav.popBackStack() })
+            }
+            composable(
+                route = AdminRoutes.SURVEY_RESULTS,
+                arguments = listOf(navArgument("surveyId") { type = NavType.StringType })
+            ) { entry ->
+                val id = entry.arguments?.getString("surveyId").orEmpty()
+                val vm: SurveyResultsViewModel = viewModel(
+                    key = "survey_$id",
+                    factory = vmFactory { SurveyResultsViewModel(id, user, container.surveyRepo) }
+                )
+                SurveyResultsScreen(vm = vm, onBack = { nav.popBackStack() })
+            }
+            composable(AdminRoutes.OFFICE_FEEDBACK) {
+                val vm: OfficeFeedbackViewModel = viewModel(
+                    factory = vmFactory { OfficeFeedbackViewModel(container.surveyRepo) }
+                )
+                OfficeFeedbackScreen(vm = vm, onBack = { nav.popBackStack() })
+            }
         }
     }
 }
@@ -297,7 +377,10 @@ private fun AdminManageScreen(
     onCategories: () -> Unit,
     onSla: () -> Unit,
     onTechnicians: () -> Unit,
-    onStudents: () -> Unit
+    onStudents: () -> Unit,
+    onAudit: () -> Unit,
+    onSurveys: () -> Unit,
+    onOfficeFeedback: () -> Unit
 ) {
     ScreenScaffold(title = "Manage") { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
@@ -343,6 +426,33 @@ private fun AdminManageScreen(
                     title = "Students",
                     subtitle = "Search registered students and manage account access",
                     onClick = onStudents
+                )
+                HorizontalDivider()
+            }
+            item {
+                ManageRow(
+                    icon = Icons.Filled.Schedule,
+                    title = "Audit log",
+                    subtitle = "Who changed what, and when",
+                    onClick = onAudit
+                )
+                HorizontalDivider()
+            }
+            item {
+                ManageRow(
+                    icon = Icons.Filled.Schedule,
+                    title = "Surveys",
+                    subtitle = "Create surveys and see the results",
+                    onClick = onSurveys
+                )
+                HorizontalDivider()
+            }
+            item {
+                ManageRow(
+                    icon = Icons.Filled.People,
+                    title = "Student feedback",
+                    subtitle = "Messages students sent to the office",
+                    onClick = onOfficeFeedback
                 )
                 HorizontalDivider()
             }

@@ -44,6 +44,8 @@ private object StudentRoutes {
     const val CHANGE_PASSWORD = "student_change_password"
 
     fun ticketDetail(id: String) = "student_ticket/$id"
+    const val TAKE_SURVEY = "student_survey/{surveyId}"
+    fun takeSurvey(id: String) = "student_survey/$id"
 }
 
 private data class StudentTab(val route: String, val label: String, val icon: ImageVector)
@@ -125,12 +127,22 @@ fun StudentShell(
             }
 
             composable(StudentRoutes.SURVEYS) {
-                ScreenScaffold(title = "Feedback & surveys") { padding ->
-                    MessageBox(
-                        "Surveys from the hostel office and your feedback to the office arrive in Phase 10.",
-                        modifier = Modifier.padding(padding)
-                    )
-                }
+                val vm: SurveysTabViewModel = viewModel(
+                    factory = vmFactory { SurveysTabViewModel(user, container.surveyRepo) }
+                )
+                SurveysTab(vm = vm, onOpenSurvey = { id -> nav.navigate(StudentRoutes.takeSurvey(id)) })
+            }
+
+            composable(
+                route = StudentRoutes.TAKE_SURVEY,
+                arguments = listOf(navArgument("surveyId") { type = NavType.StringType })
+            ) { entry ->
+                val id = entry.arguments?.getString("surveyId").orEmpty()
+                val vm: TakeSurveyViewModel = viewModel(
+                    key = "take_survey_$id",
+                    factory = vmFactory { TakeSurveyViewModel(id, user, container.surveyRepo) }
+                )
+                TakeSurveyScreen(vm = vm, onBack = { nav.popBackStack() })
             }
 
             composable(StudentRoutes.PROFILE) {
@@ -159,7 +171,8 @@ fun StudentShell(
                 val vm: CreateTicketViewModel = viewModel(
                     factory = vmFactory {
                         CreateTicketViewModel(
-                            container.appContext, user, container.masterDataRepo, container.ticketRepo
+                            container.appContext, user, container.masterDataRepo,
+                            container.ticketRepo, container.triageService
                         )
                     }
                 )

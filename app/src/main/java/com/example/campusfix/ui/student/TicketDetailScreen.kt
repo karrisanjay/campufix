@@ -63,6 +63,7 @@ import com.example.campusfix.ui.common.floorLabel
 import com.example.campusfix.ui.common.isActive
 import com.example.campusfix.ui.common.statusColor
 import com.example.campusfix.ui.common.toImageBitmap
+import com.example.campusfix.ui.common.FeedbackSection
 
 @Composable
 fun TicketDetailScreen(
@@ -144,7 +145,7 @@ fun TicketDetailScreen(
                 }
 
                 // ------------------------------------------------ photos
-                if (ticket.photoCount > 0) {
+                if (ticket.photoCount > 0 || ui.photos.isNotEmpty() || ui.photosLoading) {
                     item {
                         Text("Photos", style = MaterialTheme.typography.titleMedium)
                     }
@@ -201,6 +202,17 @@ fun TicketDetailScreen(
                                 )
                             }
                         }
+                    }
+                }
+
+                if (ticket.createdBy == user.uid && (ticket.rating != null || ticket.status == TicketStatus.CLOSED)) {
+                    item {
+                        FeedbackSection(
+                            rating = ticket.rating,
+                            feedback = ui.feedback,
+                            canRate = ticket.status == TicketStatus.CLOSED,
+                            busy = ui.busy
+                        ) { r, tags, c, f -> vm.submitFeedback(ticket, r, tags, c, f) }
                     }
                 }
 

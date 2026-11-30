@@ -59,6 +59,10 @@ import com.example.campusfix.ui.common.MessageBox
 import com.example.campusfix.ui.common.ScreenScaffold
 import com.example.campusfix.ui.common.floorLabel
 import com.example.campusfix.ui.common.toImageBitmap
+import androidx.compose.foundation.layout.Spacer   // already there, skip if present
+import com.example.campusfix.data.ai.TriageResult
+import com.example.campusfix.ui.common.PriorityTag
+import com.example.campusfix.ui.common.timeAgo
 
 private val stepTitles = listOf("Category", "Location", "Details & photos", "Review")
 
@@ -129,7 +133,7 @@ fun CreateTicketScreen(
                                 )
                             }
                         )
-                        else -> ReviewStep(ui)
+                        else -> ReviewStep(ui, vm)
                     }
                     Spacer(Modifier.height(8.dp))
                 }
@@ -155,7 +159,7 @@ fun CreateTicketScreen(
                     }
                     Button(
                         onClick = { if (ui.step == TOTAL_STEPS - 1) vm.submit() else vm.next() },
-                        enabled = !ui.submitting && !ui.photoBusy,
+                        enabled = !ui.submitting && !ui.photoBusy && ui.canProceed,
                         modifier = Modifier.weight(1f).height(52.dp)
                     ) {
                         if (ui.submitting) {
@@ -204,6 +208,19 @@ fun CreateTicketScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { onViewTicket(created.ticketId) }) { Text("View ticket") } }
+        )
+    }
+    ui.meTooDone?.let { target ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Added to the existing report") },
+            text = {
+                Text(
+                    "Thanks. You were added to ticket ${target.ticketNo}, so the office can see that more " +
+                            "students are affected. No new ticket was created."
+                )
+            },
+            confirmButton = { TextButton(onClick = onClose) { Text("Done") } }
         )
     }
 }
@@ -399,7 +416,7 @@ private fun DetailsStep(
 // ----------------------------------------------------------------- step 4
 
 @Composable
-private fun ReviewStep(ui: CreateTicketUiState) {
+private fun ReviewStep(ui: CreateTicketUiState, vm: CreateTicketViewModel) {
     val cat = ui.categories.firstOrNull { it.id == ui.categoryId }
     val sub = cat?.subCategories?.firstOrNull { it.id == ui.subCategoryId }
     val block = ui.blocks.firstOrNull { it.id == ui.blockId }
@@ -415,11 +432,104 @@ private fun ReviewStep(ui: CreateTicketUiState) {
             ReviewRow("Photos", if (ui.photos.isEmpty()) "None" else "${ui.photos.size} attached")
         }
     }
+
+    if (ui.triaging) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            Text("Smart check is analysing your report...", style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+    ui.triage?.let { TriageCard(ui, it, vm) }
+    if (ui.duplicates.isNotEmpty() && !ui.duplicatesDismissed) DuplicatesCard(ui, vm)
+
     Text(
-        "After you submit you will get a secret closure code. The issue will be reviewed by the " +
-                "hostel office and assigned to a technician.",
+        "After you submit you will get a secret closure code. The hostel office reviews the ticket " +
+                "and assigns a technician.",
         style = MaterialTheme.typography.bodySmall
     )
+}
+
+@Composable
+private fun TriageCard(ui: CreateTicketUiState, t: TriageResult, vm: CreateTicketViewModel) {
+    val suggestedCat = ui.categories.firstOrNull { it.id == t.categoryId }
+    val suggestedSub = suggestedCat?.subCategories?.firstOrNull { it.id == t.subCategoryId }
+    val differs = suggestedCat != null &&
+            (t.categoryId != ui.categoryId || t.subCategoryId != ui.subCategoryId)
+
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = if (t.isEmergency) MaterialTheme.colorScheme.errorContainer
+            else MaterialTheme.colorScheme.primaryContainer
+        )
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Smart check", style = MaterialTheme.typography.titleSmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Priority: ", style = MaterialTheme.typography.bodyMedium)
+                PriorityTag(t.priority)
+                Text("  (set automatically)", style = MaterialTheme.typography.bodySmall)
+            }
+            if (t.isEmergency) {
+                Text(
+                    "This looks urgent. The hostel office will see it first. If anyone is in danger, " +
+                            "call security or the hostel office right now.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            if (t.reason.isNotBlank()) Text(t.reason, style = MaterialTheme.typography.bodySmall)
+            if (differs) {
+                Text(
+                    "Suggested category: ${suggestedCat?.name.orEmpty()} › ${suggestedSub?.name.orEmpty()}",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                OutlinedButton(onClick = vm::applySuggestedCategory) { Text("Use suggested category") }
+            }
+            if (t.note.isNotBlank()) Text(t.note, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+private fun DuplicatesCard(ui: CreateTicketUiState, vm: CreateTicketViewModel) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Similar problems were already reported here", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "If it is the same problem, add yourself to that report instead of creating a new ticket. " +
+                        "It helps the technician see how many people are affected.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            ui.duplicates.forEach { d ->
+                Card(
+                    Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("${d.ticketNo} • ${d.subCategoryName}", style = MaterialTheme.typography.labelLarge)
+                        Text(d.description.take(120), style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "${d.affectedCount} reported • ${timeAgo(d.createdAt)} • ${d.status}",
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                        if (d.createdBy == vm.uid) {
+                            Text("This is your own report.", style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            Button(
+                                onClick = { vm.addMeToo(d.id) },
+                                enabled = !ui.meTooBusy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(if (ui.meTooBusy) "Adding..." else "Same issue – add me too") }
+                        }
+                    }
+                }
+            }
+            OutlinedButton(onClick = vm::dismissDuplicates, modifier = Modifier.fillMaxWidth()) {
+                Text("Mine is a different issue – continue")
+            }
+        }
+    }
 }
 
 @Composable
