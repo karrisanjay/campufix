@@ -33,6 +33,7 @@ import com.example.campusfix.ui.common.MessageBox
 import com.example.campusfix.ui.common.ProfileScreen
 import com.example.campusfix.ui.common.ScreenScaffold
 import com.example.campusfix.ui.common.vmFactory
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private object StudentRoutes {
     const val HOME = "student_home_tab"
@@ -73,6 +74,11 @@ fun StudentShell(
     val ticketsVm: MyTicketsViewModel = viewModel(
         factory = vmFactory { MyTicketsViewModel(user.uid, container.ticketRepo) }
     )
+    val announcementsVm: AnnouncementsViewModel = viewModel(
+        factory = vmFactory { AnnouncementsViewModel(user, container.announcementRepo) }
+    )
+    val announcements by announcementsVm.items.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(Unit) { announcementsVm.refresh() }
 
     Scaffold(
         contentWindowInsets = WindowInsets.navigationBars,
@@ -114,7 +120,8 @@ fun StudentShell(
                             launchSingleTop = true
                             restoreState = true
                         }
-                    }
+                    },
+                    announcements = announcements
                 )
             }
 

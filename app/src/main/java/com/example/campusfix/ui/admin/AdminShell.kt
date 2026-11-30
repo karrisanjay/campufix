@@ -73,6 +73,7 @@ private object AdminRoutes {
     const val SURVEY_CREATE = "admin_survey_create"
     const val SURVEY_RESULTS = "admin_survey/{surveyId}"
     const val OFFICE_FEEDBACK = "admin_office_feedback"
+    const val ANNOUNCEMENTS = "admin_announcements"
     fun ticketDetail(id: String) = "admin_ticket/$id"
     fun blockDetail(id: String) = "admin_block/$id"
     fun categoryDetail(id: String) = "admin_category/$id"
@@ -129,7 +130,20 @@ fun AdminShell(
             modifier = Modifier.padding(innerPadding)
         ) {
             composable(AdminRoutes.DASHBOARD) {
-                AdminDashboardStub(user = user)
+                val vm: AdminDashboardViewModel = viewModel(
+                    factory = vmFactory { AdminDashboardViewModel(container.adminTicketRepo) }
+                )
+                AdminDashboardScreen(
+                    vm = vm,
+                    adminName = user.name,
+                    onOpenTickets = {
+                        nav.navigate(AdminRoutes.TICKETS) {
+                            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+                )
             }
 
             composable(AdminRoutes.TICKETS) {
@@ -140,6 +154,15 @@ fun AdminShell(
                     vm = vm,
                     onOpenTicket = { id -> nav.navigate(AdminRoutes.ticketDetail(id)) }
                 )
+            }
+
+            composable(AdminRoutes.ANNOUNCEMENTS) {
+                val vm: AnnouncementsAdminViewModel = viewModel(
+                    factory = vmFactory {
+                        AnnouncementsAdminViewModel(user, container.announcementRepo, container.masterDataRepo)
+                    }
+                )
+                AnnouncementsAdminScreen(vm = vm, onBack = { nav.popBackStack() })
             }
 
             composable(
@@ -183,7 +206,8 @@ fun AdminShell(
                     onStudents = { nav.navigate(AdminRoutes.STUDENTS) },
                     onAudit = { nav.navigate(AdminRoutes.AUDIT) },
                     onSurveys = { nav.navigate(AdminRoutes.SURVEYS) },
-                    onOfficeFeedback = { nav.navigate(AdminRoutes.OFFICE_FEEDBACK) }
+                    onOfficeFeedback = { nav.navigate(AdminRoutes.OFFICE_FEEDBACK) },
+                    onAnnouncements = { nav.navigate(AdminRoutes.ANNOUNCEMENTS) }
                 )
             }
 
@@ -329,37 +353,7 @@ fun AdminShell(
     }
 }
 
-@Composable
-private fun AdminDashboardStub(user: AppUser) {
-    ScreenScaffold(title = "Dashboard") { padding ->
-        Column(
-            modifier = Modifier
-                .padding(padding)
-                .fillMaxSize()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        "Welcome, ${user.name}",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text("Login ID: ${user.regNo}")
-                    Text(
-                        "Use the Manage tab to set up hostel blocks, rooms, categories, SLA hours, and technicians.",
-                        style = MaterialTheme.typography.bodyMedium
-                    )
-                }
-            }
-            Text(
-                "Live KPIs, SLA charts, and technician leaderboards arrive in Phase 11.",
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
-    }
-}
+
 
 @Composable
 private fun AdminTicketsStub() {
@@ -380,7 +374,8 @@ private fun AdminManageScreen(
     onStudents: () -> Unit,
     onAudit: () -> Unit,
     onSurveys: () -> Unit,
-    onOfficeFeedback: () -> Unit
+    onOfficeFeedback: () -> Unit,
+    onAnnouncements: () -> Unit
 ) {
     ScreenScaffold(title = "Manage") { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
@@ -453,6 +448,15 @@ private fun AdminManageScreen(
                     title = "Student feedback",
                     subtitle = "Messages students sent to the office",
                     onClick = onOfficeFeedback
+                )
+                HorizontalDivider()
+            }
+            item {
+                ManageRow(
+                    icon = Icons.Filled.Schedule,
+                    title = "Notices & outages",
+                    subtitle = "Tell students about water, power or Wi-Fi outages",
+                    onClick = onAnnouncements
                 )
                 HorizontalDivider()
             }

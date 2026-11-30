@@ -32,6 +32,8 @@ import com.example.campusfix.ui.common.MessageBox
 import com.example.campusfix.ui.common.ScreenScaffold
 import com.example.campusfix.ui.common.TicketCard
 import com.example.campusfix.ui.common.isActive
+import com.example.campusfix.data.model.Announcement
+import androidx.compose.foundation.layout.RowScope
 
 @Composable
 fun StudentHomeTab(
@@ -39,12 +41,14 @@ fun StudentHomeTab(
     vm: MyTicketsViewModel,
     onNewTicket: () -> Unit,
     onOpenTicket: (String) -> Unit,
-    onSeeAll: () -> Unit
+    onSeeAll: () -> Unit,
+    announcements: List<Announcement>,
+    actions: @Composable RowScope.() -> Unit = {}
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val active = ui.tickets.filter { it.isActive() }
 
-    ScreenScaffold(title = "LPU FixIt") { padding ->
+    ScreenScaffold(title = "LPU FixIt", actions = actions) { padding ->
         LazyColumn(
             modifier = Modifier.padding(padding).fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
@@ -65,6 +69,7 @@ fun StudentHomeTab(
                     }
                 }
             }
+            item { AnnouncementsBoard(announcements) }
             item {
                 Button(onClick = onNewTicket, modifier = Modifier.fillMaxWidth().height(56.dp)) {
                     Icon(Icons.Filled.Add, contentDescription = null)

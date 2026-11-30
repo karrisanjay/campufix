@@ -15,6 +15,7 @@ import com.example.campusfix.data.repo.TicketRepo
 import com.example.campusfix.data.repo.UserAdminRepo
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.example.campusfix.data.repo.AnnouncementRepo
 
 class AppContainer(val appContext: Context) {
 
@@ -32,4 +33,5 @@ class AppContainer(val appContext: Context) {
     val technicianRepo: TechnicianRepo by lazy { TechnicianRepo(firestore, notificationRepo) }
     val surveyRepo: SurveyRepo by lazy { SurveyRepo(firestore, auditRepo) }
     val triageService: TriageService by lazy { TriageService(GeminiTriage()) }
+    val announcementRepo: AnnouncementRepo by lazy { AnnouncementRepo(firestore, auditRepo) }
 }

@@ -61,7 +61,9 @@ data class Announcement(
     @DocumentId val id: String = "",
     val title: String = "",
     val body: String = "",
-    val blockIds: List<String> = emptyList(),
+    val type: String = "notice",             // "notice" or "outage"
+    val blockIds: List<String> = emptyList(),   // empty = every block
+    val expiresAt: Timestamp? = null,
     val byUid: String = "",
     @ServerTimestamp val at: Timestamp? = null
 )

@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 import java.util.Date
 
+
 /** Everything the admin does to tickets. Each action = ticket update + timeline + notifications in ONE batch. */
 class AdminTicketRepo(
     private val db: FirebaseFirestore,
@@ -232,4 +233,27 @@ class AdminTicketRepo(
         b.commit().await()
         audit.log("ticket.override_close", "tickets/${t.id}", after = reason.trim())
     }
+    /** Tickets created in the last [days] days. Single-field range + order, no composite index. */
+    fun observeSince(days: Int, limit: Long = 1000): Flow<AppResult<List<Ticket>>> {
+        val since = Timestamp(Date(System.currentTimeMillis() - days * 86_400_000L))
+        return stream(
+            db.collection(Paths.TICKETS)
+                .whereGreaterThanOrEqualTo("createdAt", since)
+                .orderBy("createdAt", Query.Direction.DESCENDING)
+                .limit(limit)
+        )
+    }
+
+    /** Every unfinished ticket, whatever its age. */
+    fun observeActive(): Flow<AppResult<List<Ticket>>> = stream(
+        db.collection(Paths.TICKETS)
+            .whereIn(
+                "status",
+                listOf(
+                    TicketStatus.SUBMITTED, TicketStatus.TRIAGED, TicketStatus.ASSIGNED, TicketStatus.IN_PROGRESS,
+                    TicketStatus.ON_HOLD, TicketStatus.RESOLVED, TicketStatus.REOPENED
+                )
+            )
+            .limit(500)
+    )
 }
