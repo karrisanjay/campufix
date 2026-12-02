@@ -45,6 +45,34 @@ class UserAdminRepo(
         audit.log(if (active) "user.activate" else "user.deactivate", "users/$uid")
     }
 
+    /** Issues an official spam/abuse warning. At 3 warnings, automatically deactivates the account. */
+    suspend fun warnStudent(uid: String, reason: String, currentWarnings: Int): AppResult<Boolean> = safeCall {
+        val next = currentWarnings + 1
+        val autoBan = next >= 3
+        val batch = db.batch()
+        val userRef = db.collection(Paths.USERS).document(uid)
+        val updates = mutableMapOf<String, Any>(
+            "warningCount" to next,
+            "lastWarning" to reason.trim()
+        )
+        if (autoBan) updates["isActive"] = false
+        batch.update(userRef, updates)
+        batch.set(
+            db.collection(Paths.NOTIFICATIONS).document(uid).collection(Paths.ITEMS).document(),
+            mapOf(
+                "title" to if (autoBan) "Account deactivated (3 warnings)" else "Warning from hostel office ($next/3)",
+                "body" to reason.trim(),
+                "type" to "warning",
+                "ticketId" to "",
+                "read" to false,
+                "at" to FieldValue.serverTimestamp()
+            )
+        )
+        batch.commit().await()
+        audit.log(if (autoBan) "user.auto_ban" else "user.warn", "users/$uid", after = "$next: ${reason.trim()}")
+        autoBan
+    }
+
     suspend fun updateTechnician(
         uid: String, name: String, phone: String, employeeId: String, skills: List<String>
     ): AppResult<Unit> = safeCall {
@@ -98,12 +126,30 @@ class UserAdminRepo(
             audit.log("technician.create", "users/${fbUser.uid}", after = loginId)
             AppResult.Success(CreatedAccount(loginId, tempPassword))
         } catch (e: Exception) {
-            // Roll back the Auth account if the profile could not be written.
             runCatching { created?.delete()?.await() }
             AppResult.Error(friendlyError(e), e)
         } finally {
             secondaryAuth.signOut()
         }
+    }
+
+    suspend fun updateStudentRoom(
+        uid: String, blockId: String, blockName: String, roomNo: String
+    ): AppResult<Unit> = safeCall {
+        db.collection(Paths.USERS).document(uid).update(
+            mapOf(
+                "blockId" to blockId,
+                "blockName" to blockName,
+                "roomNo" to roomNo.trim(),
+                "residencyType" to if (blockId.isBlank()) "day_scholar" else "hostel"
+            )
+        ).await()
+        audit.log("student.room", "users/$uid", after = "$blockName ${roomNo.trim()}")
+    }
+
+    suspend fun getUser(uid: String): AppResult<AppUser> = safeCall {
+        db.collection(Paths.USERS).document(uid).get().await().toObject(AppUser::class.java)
+            ?: throw IllegalStateException("User not found.")
     }
 
     private fun secondaryApp(): FirebaseApp =

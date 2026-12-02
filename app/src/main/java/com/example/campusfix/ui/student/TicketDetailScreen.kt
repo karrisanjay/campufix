@@ -64,6 +64,8 @@ import com.example.campusfix.ui.common.isActive
 import com.example.campusfix.ui.common.statusColor
 import com.example.campusfix.ui.common.toImageBitmap
 import com.example.campusfix.ui.common.FeedbackSection
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 
 @Composable
 fun TicketDetailScreen(
@@ -244,8 +246,13 @@ fun TicketDetailScreen(
                 }
 
                 // ------------------------------------------------ timeline
+                // ------------------------------------------------ timeline
                 item {
-                    Text("Progress", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Progress",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() }
+                    )
                 }
                 if (ui.timeline.isEmpty()) {
                     item { Text("No updates yet.", style = MaterialTheme.typography.bodySmall) }
@@ -273,12 +280,13 @@ fun TicketDetailScreen(
                 }
 
                 // ------------------------------------------------ comments
+                // ------------------------------------------------ comments
                 item {
                     HorizontalDivider()
                     Text(
                         "Comments",
                         style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(top = 12.dp)
+                        modifier = Modifier.padding(top = 12.dp).semantics { heading() }
                     )
                 }
                 if (ui.comments.isEmpty()) {

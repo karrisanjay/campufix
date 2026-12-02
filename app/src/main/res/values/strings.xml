@@ -1,8 +1,45 @@
 <resources>
-<!--    <string name="app_name">campusfix</string>-->
     <string name="app_name">LPU FixIt</string>
-    <string name="phase1_title">LPU FixIt</string>
-    <string name="phase1_subtitle">Campus issue reporting for Lovely Professional University</string>
-    <string name="phase1_firebase_ok">Firebase connected: %1$s</string>
-    <string name="phase1_firebase_missing">Firebase not configured yet (google-services.json missing)</string>
+    <string name="offline_banner">You are offline — showing saved data. Submitting new tickets requires internet.</string>
+
+    <!-- Auth -->
+    <string name="login_subtitle">Log in with your registration number</string>
+    <string name="reg_no">Registration number</string>
+    <string name="password">Password</string>
+    <string name="log_in">Log in</string>
+    <string name="log_out">Log out</string>
+    <string name="forgot_password">Forgot password?</string>
+    <string name="new_student_register">New student? Register</string>
+
+    <!-- Bottom tabs -->
+    <string name="tab_home">Home</string>
+    <string name="tab_my_tickets">My tickets</string>
+    <string name="tab_feedback">Feedback</string>
+    <string name="tab_profile">Profile</string>
+    <string name="tab_tasks">Tasks</string>
+    <string name="tab_history">History</string>
+    <string name="tab_stats">Stats</string>
+    <string name="tab_dashboard">Dashboard</string>
+    <string name="tab_tickets">Tickets</string>
+    <string name="tab_manage">Manage</string>
+
+    <!-- Student actions -->
+    <string name="report_new_issue">Report a new issue</string>
+    <string name="scan_room_qr">Scan room QR</string>
+    <string name="emergency_sos">Emergency SOS</string>
+    <string name="notifications">Notifications</string>
+    <string name="save_draft">Save draft</string>
+    <string name="resume_draft">Resume saved draft</string>
+    <string name="discard">Discard</string>
+
+    <!-- Common -->
+    <string name="retry">Retry</string>
+    <string name="cancel">Cancel</string>
+    <string name="save">Save</string>
+    <string name="submit">Submit</string>
+    <string name="next">Next</string>
+    <string name="back">Back</string>
+    <string name="close">Close</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_notifications">Open notifications</string>
 </resources>

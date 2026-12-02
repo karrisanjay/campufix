@@ -55,6 +55,7 @@ import com.example.campusfix.data.model.Priority
 import com.example.campusfix.data.model.Role
 import com.example.campusfix.data.model.Ticket
 import com.example.campusfix.data.model.TicketStatus
+import com.example.campusfix.ui.common.FeedbackSection
 import com.example.campusfix.ui.common.LoadingBox
 import com.example.campusfix.ui.common.LongTextDialog
 import com.example.campusfix.ui.common.MessageBox
@@ -69,7 +70,6 @@ import com.example.campusfix.ui.common.isActive
 import com.example.campusfix.ui.common.statusColor
 import com.example.campusfix.ui.common.toImageBitmap
 import com.example.campusfix.ui.student.TicketDetailViewModel
-import com.example.campusfix.ui.common.FeedbackSection
 
 @Composable
 fun AdminTicketDetailScreen(
@@ -87,6 +87,7 @@ fun AdminTicketDetailScreen(
     var showReject by remember { mutableStateOf(false) }
     var viewing by remember { mutableStateOf<ImageBitmap?>(null) }
     var showOverride by remember { mutableStateOf(false) }
+    var showWarn by remember { mutableStateOf(false) }
 
     MessageEffect(d.message, host, detailVm::consumeMessage)
     MessageEffect(a.message, host, actionsVm::consumeMessage)
@@ -228,6 +229,13 @@ fun AdminTicketDetailScreen(
                                     )
                                 }
                             }
+                            TextButton(
+                                onClick = { showWarn = true },
+                                enabled = !a.busy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Warn reporter (spam/abuse)", color = MaterialTheme.colorScheme.error)
+                            }
                         }
                     }
                 }
@@ -322,6 +330,15 @@ fun AdminTicketDetailScreen(
                 label = "Reason (logged in the audit log)", confirmLabel = "Close ticket",
                 minLength = 8, maxLength = 200, busy = a.busy, onDismiss = { showOverride = false },
                 onConfirm = { actionsVm.forceClose(t, it) { showOverride = false } }
+            )
+        }
+        if (showWarn) {
+            LongTextDialog(
+                title = "Warn ${t.createdByName}",
+                label = "Reason (3 warnings automatically deactivate the account)",
+                confirmLabel = "Issue warning",
+                minLength = 5, maxLength = 200, busy = a.busy, onDismiss = { showWarn = false },
+                onConfirm = { actionsVm.warnReporter(t, it) { showWarn = false } }
             )
         }
     }

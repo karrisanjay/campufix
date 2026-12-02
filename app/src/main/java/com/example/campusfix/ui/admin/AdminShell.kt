@@ -1,11 +1,9 @@
 package com.example.campusfix.ui.admin
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,9 +16,9 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Engineering
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
@@ -30,10 +28,15 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -42,15 +45,19 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.example.campusfix.ui.student.TicketDetailViewModel
 import com.example.campusfix.AppContainer
 import com.example.campusfix.data.model.AppUser
 import com.example.campusfix.ui.auth.ChangePasswordScreen
 import com.example.campusfix.ui.auth.ChangePasswordViewModel
-import com.example.campusfix.ui.common.MessageBox
+import com.example.campusfix.ui.common.NotificationBellAction
+import com.example.campusfix.ui.common.NotificationsScreen
+import com.example.campusfix.ui.common.NotificationsViewModel
 import com.example.campusfix.ui.common.ProfileScreen
 import com.example.campusfix.ui.common.ScreenScaffold
 import com.example.campusfix.ui.common.vmFactory
+import com.example.campusfix.ui.student.TicketDetailViewModel
+import com.example.campusfix.util.AppResult
+import com.example.campusfix.util.LocalNotifier
 
 private object AdminRoutes {
     const val DASHBOARD = "admin_dashboard"
@@ -74,6 +81,8 @@ private object AdminRoutes {
     const val SURVEY_RESULTS = "admin_survey/{surveyId}"
     const val OFFICE_FEEDBACK = "admin_office_feedback"
     const val ANNOUNCEMENTS = "admin_announcements"
+    const val QR_CODES = "admin_qr_codes"
+    const val NOTIFICATIONS = "admin_notifications"
     fun ticketDetail(id: String) = "admin_ticket/$id"
     fun blockDetail(id: String) = "admin_block/$id"
     fun categoryDetail(id: String) = "admin_category/$id"
@@ -100,6 +109,13 @@ fun AdminShell(
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
+
+    val notifVm: NotificationsViewModel = viewModel(
+        factory = vmFactory { NotificationsViewModel(container.appContext, user.uid, container.notificationRepo) }
+    )
+    val notifUi by notifVm.ui.collectAsStateWithLifecycle()
+
+
 
     Scaffold(
         contentWindowInsets = WindowInsets.navigationBars,
@@ -131,7 +147,7 @@ fun AdminShell(
         ) {
             composable(AdminRoutes.DASHBOARD) {
                 val vm: AdminDashboardViewModel = viewModel(
-                    factory = vmFactory { AdminDashboardViewModel(container.adminTicketRepo) }
+                    factory = vmFactory { AdminDashboardViewModel(container.appContext, container.adminTicketRepo) }
                 )
                 AdminDashboardScreen(
                     vm = vm,
@@ -142,7 +158,20 @@ fun AdminShell(
                             launchSingleTop = true
                             restoreState = true
                         }
+                    },
+                    actions = {
+                        NotificationBellAction(notifUi.unreadCount) {
+                            nav.navigate(AdminRoutes.NOTIFICATIONS)
+                        }
                     }
+                )
+            }
+
+            composable(AdminRoutes.NOTIFICATIONS) {
+                NotificationsScreen(
+                    vm = notifVm,
+                    onBack = { nav.popBackStack() },
+                    onOpenTicket = { id -> nav.navigate(AdminRoutes.ticketDetail(id)) }
                 )
             }
 
@@ -163,6 +192,11 @@ fun AdminShell(
                     }
                 )
                 AnnouncementsAdminScreen(vm = vm, onBack = { nav.popBackStack() })
+            }
+
+            composable(AdminRoutes.QR_CODES) {
+                val vm: QrCodesViewModel = viewModel(factory = vmFactory { QrCodesViewModel(container.masterDataRepo) })
+                QrCodesScreen(vm = vm, onBack = { nav.popBackStack() })
             }
 
             composable(
@@ -207,7 +241,8 @@ fun AdminShell(
                     onAudit = { nav.navigate(AdminRoutes.AUDIT) },
                     onSurveys = { nav.navigate(AdminRoutes.SURVEYS) },
                     onOfficeFeedback = { nav.navigate(AdminRoutes.OFFICE_FEEDBACK) },
-                    onAnnouncements = { nav.navigate(AdminRoutes.ANNOUNCEMENTS) }
+                    onAnnouncements = { nav.navigate(AdminRoutes.ANNOUNCEMENTS) },
+                    onQrCodes = { nav.navigate(AdminRoutes.QR_CODES) }
                 )
             }
 
@@ -215,7 +250,8 @@ fun AdminShell(
                 ProfileScreen(
                     user = user,
                     onChangePassword = { nav.navigate(AdminRoutes.CHANGE_PASSWORD) },
-                    onLogout = onLogout
+                    onLogout = onLogout,
+                    prefsRepo = container.prefsRepo
                 )
             }
 
@@ -314,10 +350,11 @@ fun AdminShell(
 
             composable(AdminRoutes.STUDENTS) {
                 val vm: StudentsViewModel = viewModel(
-                    factory = vmFactory { StudentsViewModel(container.userAdminRepo) }
+                    factory = vmFactory { StudentsViewModel(container.userAdminRepo, container.masterDataRepo) }
                 )
                 StudentsScreen(vm = vm, onBack = { nav.popBackStack() })
             }
+
             composable(AdminRoutes.SURVEYS) {
                 val vm: SurveysViewModel = viewModel(factory = vmFactory { SurveysViewModel(container.surveyRepo) })
                 SurveysScreen(
@@ -326,12 +363,14 @@ fun AdminShell(
                     onOpen = { id -> nav.navigate(AdminRoutes.surveyResults(id)) }
                 )
             }
+
             composable(AdminRoutes.SURVEY_CREATE) {
                 val vm: CreateSurveyViewModel = viewModel(
                     factory = vmFactory { CreateSurveyViewModel(user, container.surveyRepo, container.masterDataRepo) }
                 )
                 CreateSurveyScreen(vm = vm, onBack = { nav.popBackStack() })
             }
+
             composable(
                 route = AdminRoutes.SURVEY_RESULTS,
                 arguments = listOf(navArgument("surveyId") { type = NavType.StringType })
@@ -343,6 +382,7 @@ fun AdminShell(
                 )
                 SurveyResultsScreen(vm = vm, onBack = { nav.popBackStack() })
             }
+
             composable(AdminRoutes.OFFICE_FEEDBACK) {
                 val vm: OfficeFeedbackViewModel = viewModel(
                     factory = vmFactory { OfficeFeedbackViewModel(container.surveyRepo) }
@@ -350,18 +390,6 @@ fun AdminShell(
                 OfficeFeedbackScreen(vm = vm, onBack = { nav.popBackStack() })
             }
         }
-    }
-}
-
-
-
-@Composable
-private fun AdminTicketsStub() {
-    ScreenScaffold(title = "Tickets") { padding ->
-        MessageBox(
-            text = "Ticket triage queue, assignment, and duplicate merging arrive in Phase 8.",
-            modifier = Modifier.padding(padding)
-        )
     }
 }
 
@@ -375,7 +403,8 @@ private fun AdminManageScreen(
     onAudit: () -> Unit,
     onSurveys: () -> Unit,
     onOfficeFeedback: () -> Unit,
-    onAnnouncements: () -> Unit
+    onAnnouncements: () -> Unit,
+    onQrCodes: () -> Unit
 ) {
     ScreenScaffold(title = "Manage") { padding ->
         LazyColumn(Modifier.padding(padding).fillMaxSize()) {
@@ -457,6 +486,15 @@ private fun AdminManageScreen(
                     title = "Notices & outages",
                     subtitle = "Tell students about water, power or Wi-Fi outages",
                     onClick = onAnnouncements
+                )
+                HorizontalDivider()
+            }
+            item {
+                ManageRow(
+                    icon = Icons.Filled.QrCode2,
+                    title = "Room QR codes",
+                    subtitle = "Generate and share printable QR posters",
+                    onClick = onQrCodes
                 )
                 HorizontalDivider()
             }

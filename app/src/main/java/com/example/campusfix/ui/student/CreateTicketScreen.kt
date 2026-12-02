@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -35,6 +37,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,8 +50,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.campusfix.data.ai.TriageResult
 import com.example.campusfix.data.model.Category
 import com.example.campusfix.data.repo.TicketRepo
 import com.example.campusfix.ui.admin.categoryIcon
@@ -56,13 +59,14 @@ import com.example.campusfix.ui.common.AppTextField
 import com.example.campusfix.ui.common.DropdownField
 import com.example.campusfix.ui.common.LoadingBox
 import com.example.campusfix.ui.common.MessageBox
+import com.example.campusfix.ui.common.MessageEffect
+import com.example.campusfix.ui.common.PriorityTag
 import com.example.campusfix.ui.common.ScreenScaffold
 import com.example.campusfix.ui.common.floorLabel
-import com.example.campusfix.ui.common.toImageBitmap
-import androidx.compose.foundation.layout.Spacer   // already there, skip if present
-import com.example.campusfix.data.ai.TriageResult
-import com.example.campusfix.ui.common.PriorityTag
 import com.example.campusfix.ui.common.timeAgo
+import com.example.campusfix.ui.common.toImageBitmap
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 
 private val stepTitles = listOf("Category", "Location", "Details & photos", "Review")
 
@@ -70,9 +74,12 @@ private val stepTitles = listOf("Category", "Location", "Details & photos", "Rev
 fun CreateTicketScreen(
     vm: CreateTicketViewModel,
     onClose: () -> Unit,
-    onViewTicket: (String) -> Unit
+    onViewTicket: (String) -> Unit,
+    onScan: () -> Unit
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
+    val host = remember { SnackbarHostState() }
+    MessageEffect(ui.draftMessage, host, vm::consumeDraftMessage)
 
     val galleryLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.PickMultipleVisualMedia(TicketRepo.MAX_PHOTOS)
@@ -86,7 +93,15 @@ fun CreateTicketScreen(
 
     ScreenScaffold(
         title = "Report an issue",
-        onBack = { if (ui.step > 0 && !ui.submitting) vm.back() else onClose() }
+        onBack = { if (ui.step > 0 && !ui.submitting) vm.back() else onClose() },
+        snackbarHostState = host,
+        actions = {
+            if (!ui.qrLocked) {
+                TextButton(onClick = vm::saveDraft, enabled = !ui.submitting) {
+                    Text("Save draft")
+                }
+            }
+        }
     ) { padding ->
         when {
             ui.loadingMaster -> LoadingBox(Modifier.padding(padding))
@@ -114,9 +129,29 @@ fun CreateTicketScreen(
                         .padding(horizontal = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    if (ui.step == 0 && ui.hasDraft) {
+                        Card(
+                            Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Saved draft available",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = vm::resumeDraft) { Text("Resume") }
+                                TextButton(onClick = vm::discardDraft) { Text("Discard") }
+                            }
+                        }
+                    }
+
                     when (ui.step) {
                         0 -> CategoryStep(ui, vm)
-                        1 -> LocationStep(ui, vm)
+                        1 -> LocationStep(ui, vm, onScan)
                         2 -> DetailsStep(
                             ui = ui,
                             vm = vm,
@@ -223,6 +258,15 @@ fun CreateTicketScreen(
             confirmButton = { TextButton(onClick = onClose) { Text("Done") } }
         )
     }
+    ui.photoReuseWarning?.let { msg ->
+        AlertDialog(
+            onDismissRequest = vm::dismissPhotoReuse,
+            title = { Text("Photo already used?") },
+            text = { Text(msg) },
+            confirmButton = { TextButton(onClick = vm::confirmPhotoReuse) { Text("Use anyway") } },
+            dismissButton = { TextButton(onClick = vm::dismissPhotoReuse) { Text("Change photo") } }
+        )
+    }
 }
 
 // ----------------------------------------------------------------- step 1
@@ -283,8 +327,25 @@ private fun CategoryCard(
 // ----------------------------------------------------------------- step 2
 
 @Composable
-private fun LocationStep(ui: CreateTicketUiState, vm: CreateTicketViewModel) {
+private fun LocationStep(ui: CreateTicketUiState, vm: CreateTicketViewModel, onScan: () -> Unit) {
     Text("Where is the problem?", style = MaterialTheme.typography.titleMedium)
+
+    if (ui.qrLocked) {
+        Card(
+            Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Location verified via QR code", style = MaterialTheme.typography.titleSmall)
+                Text(ui.qrLabel, style = MaterialTheme.typography.bodyLarge)
+                Text("Tap Next to continue.", style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = vm::unlockLocation) { Text("Change location") }
+            }
+        }
+        return
+    }
+
+    OutlinedButton(onClick = onScan, modifier = Modifier.fillMaxWidth()) { Text("Scan a room or area QR code") }
 
     val block = ui.blocks.firstOrNull { it.id == ui.blockId }
     DropdownField(
@@ -312,18 +373,19 @@ private fun LocationStep(ui: CreateTicketUiState, vm: CreateTicketViewModel) {
     }
 
     if (block != null && ui.floor != null && !ui.roomsLoading) {
-        val onFloor = ui.roomsOnFloor
+        val onFloor = ui.roomsOnFloor.filter { vm.isRoomSelectable(block.id, it) }
+        val ownRoomLabel = "My room is not listed"
         if (onFloor.isNotEmpty()) {
             val selected = onFloor.firstOrNull { it.id == ui.roomId }
             DropdownField(
                 label = "Room / area",
                 selectedText = when {
-                    ui.manualRoom -> "Not listed – I will type it"
-                    selected != null -> selected.roomNo + if (selected.isCommonArea) " (common area)" else ""
+                    ui.manualRoom -> ownRoomLabel
+                    selected != null -> selected.roomNo + if (selected.isCommonArea) " (common area)" else " (your room)"
                     else -> ""
                 },
-                options = onFloor.map { it.roomNo + if (it.isCommonArea) " (common area)" else "" } +
-                        "Not listed – I will type it",
+                options = onFloor.map { it.roomNo + if (it.isCommonArea) " (common area)" else " (your room)" } +
+                        ownRoomLabel,
                 onSelected = { i ->
                     if (i == onFloor.size) vm.enableManualRoom() else vm.selectRoom(onFloor[i].id)
                 }
@@ -333,8 +395,13 @@ private fun LocationStep(ui: CreateTicketUiState, vm: CreateTicketViewModel) {
             AppTextField(
                 value = ui.roomText,
                 onValueChange = vm::onRoomText,
-                label = "Room or area (e.g. 204, Corridor, Washroom)",
+                label = "Your own room number",
                 imeAction = ImeAction.Done
+            )
+            Text(
+                "Type your own room number only if the office has not listed it yet. " +
+                        "Common areas must be chosen from the list. If one is missing, ask the office to add it.",
+                style = MaterialTheme.typography.bodySmall
             )
         }
     }
@@ -392,7 +459,7 @@ private fun DetailsStep(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ui.photos.forEach { p ->
                 val bmp = remember(p.id) { p.bytes.toImageBitmap() }
-                Box(Modifier.size(78.dp)) {
+                Box(Modifier.size(84.dp)) {
                     if (bmp != null) {
                         Image(
                             bitmap = bmp,
@@ -403,7 +470,7 @@ private fun DetailsStep(
                     }
                     IconButton(
                         onClick = { vm.removePhoto(p.id) },
-                        modifier = Modifier.align(Alignment.TopEnd).size(28.dp)
+                        modifier = Modifier.align(Alignment.TopEnd).sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
                         Icon(Icons.Filled.Close, contentDescription = "Remove photo")
                     }

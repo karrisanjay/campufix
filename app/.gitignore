@@ -1,2 +1,5 @@
 /build
 app/google-services.json
+.idea/
+*.iml
+/app/release/

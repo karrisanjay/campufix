@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -12,12 +13,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,24 +31,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.campusfix.data.model.Announcement
 import com.example.campusfix.data.model.AppUser
 import com.example.campusfix.ui.common.LoadingBox
 import com.example.campusfix.ui.common.MessageBox
 import com.example.campusfix.ui.common.ScreenScaffold
 import com.example.campusfix.ui.common.TicketCard
 import com.example.campusfix.ui.common.isActive
-import com.example.campusfix.data.model.Announcement
-import androidx.compose.foundation.layout.RowScope
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 
 @Composable
 fun StudentHomeTab(
     user: AppUser,
     vm: MyTicketsViewModel,
     onNewTicket: () -> Unit,
+    onScanQr: () -> Unit,
     onOpenTicket: (String) -> Unit,
     onSeeAll: () -> Unit,
     announcements: List<Announcement>,
-    actions: @Composable RowScope.() -> Unit = {}
+    actions: @Composable RowScope.() -> Unit = {},
+    onSos: () -> Unit
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val active = ui.tickets.filter { it.isActive() }
@@ -69,11 +77,39 @@ fun StudentHomeTab(
                     }
                 }
             }
+            if (user.warningCount > 0) {
+                item {
+                    Card(
+                        Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                    ) {
+                        Text(
+                            text = "Notice: You have ${user.warningCount}/3 office warning(s): ${user.lastWarning}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                }
+            }
             item { AnnouncementsBoard(announcements) }
             item {
-                Button(onClick = onNewTicket, modifier = Modifier.fillMaxWidth().height(56.dp)) {
-                    Icon(Icons.Filled.Add, contentDescription = null)
-                    Text("  Report a new issue")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onNewTicket, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                        Icon(Icons.Filled.Add, contentDescription = null)
+                        Text("  Report a new issue")
+                    }
+                    OutlinedButton(onClick = onScanQr, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+                        Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
+                        Text("  Scan room QR")
+                    }
+                    Button(
+                        onClick = onSos,
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Text("Emergency SOS")
+                    }
                 }
             }
             item {
@@ -83,7 +119,11 @@ fun StudentHomeTab(
                 }
             }
             item {
-                Text("Your active tickets", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Your active tickets",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.semantics { heading() }
+                )
             }
             when {
                 ui.loading -> item { LoadingBox(Modifier.height(120.dp)) }

@@ -13,6 +13,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 sealed interface SessionState {
     object Loading : SessionState
@@ -37,6 +40,14 @@ class SessionViewModel(
         .map { it as Boolean? }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    /** True right after a password login/registration, so the biometric lock does not ask again immediately. */
+    var freshLogin by mutableStateOf(false)
+        private set
+
+    fun requireUnlockAgain() {
+        freshLogin = false
+    }
+
     init {
         refresh()
     }
@@ -57,10 +68,12 @@ class SessionViewModel(
     }
 
     fun onLoggedIn(user: AppUser) {
+        freshLogin = true
         _state.value = evaluate(user)
     }
 
     fun logout() {
+        freshLogin = false
         authRepo.logout()
         _state.value = SessionState.LoggedOut
     }

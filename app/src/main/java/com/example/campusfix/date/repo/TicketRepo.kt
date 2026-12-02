@@ -47,7 +47,9 @@ data class TicketDraft(
     val aiPriority: String = "",
     val aiConfidence: Double = 0.0,
     val aiReason: String = "",
-    val isEmergency: Boolean = false
+    val isEmergency: Boolean = false,
+    val roomId: String = "",
+    val photoHashes: List<String> = emptyList(),
 )
 
 data class CreatedTicket(
@@ -63,9 +65,9 @@ class TicketRepo(private val db: FirebaseFirestore) {
         const val MAX_PER_DAY = 5
         const val MAX_PHOTOS = 4
         const val REOPEN_WINDOW_MS = 48L * 60 * 60 * 1000
+        const val MAX_SOS_PER_DAY = 3
     }
 
-    private val ts = ServerStamp
 
     // ------------------------------------------------------------------ create
 
@@ -156,6 +158,8 @@ class TicketRepo(private val db: FirebaseFirestore) {
         "aiConfidence" to d.aiConfidence,
         "aiReason" to d.aiReason,
         "isEmergency" to d.isEmergency,
+        "roomId" to d.roomId,
+        "photoHashes" to d.photoHashes,
         "assignedTo" to null,
         "assignedToName" to "",
         "assignedAt" to null,
@@ -194,6 +198,75 @@ class TicketRepo(private val db: FirebaseFirestore) {
             val created = doc.getTimestamp("createdAt")?.toDate()?.time ?: Long.MAX_VALUE
             created >= sinceMillis
         }
+    }
+
+    /** Instant Critical emergency ticket (skips the stepper and the 5-per-day limit; SOS has its own cap). */
+    suspend fun createSosTicket(
+        hazard: String,
+        note: String,
+        categoryId: String,
+        categoryName: String,
+        subCategoryId: String,
+        subCategoryName: String,
+        blockId: String,
+        blockName: String,
+        floor: Int,
+        roomId: String,
+        roomNo: String,
+        isCommonArea: Boolean,
+        user: AppUser,
+        sla: SlaSettings
+    ): AppResult<CreatedTicket> {
+        val desc = buildString {
+            append("EMERGENCY SOS: $hazard.")
+            if (note.isNotBlank()) append(" ${note.trim()}")
+        }.take(500)
+        val draft = TicketDraft(
+            categoryId = categoryId,
+            categoryName = categoryName,
+            subCategoryId = subCategoryId,
+            subCategoryName = subCategoryName,
+            blockId = blockId,
+            blockName = blockName,
+            floor = floor,
+            roomId = roomId,
+            roomNo = roomNo,
+            isCommonArea = isCommonArea,
+            description = desc,
+            photos = emptyList(),
+            priority = Priority.CRITICAL,
+            aiCategory = "SOS: $hazard",
+            aiPriority = Priority.CRITICAL,
+            aiConfidence = 1.0,
+            aiReason = "Student pressed the Emergency SOS button.",
+            isEmergency = true
+        )
+        return createTicket(draft, user, sla)
+    }
+
+    /** How many SOS tickets this student sent since [sinceMillis] (looks at the newest 10 tickets). */
+    suspend fun countSosSince(uid: String, sinceMillis: Long): AppResult<Int> = safeCall {
+        db.collection(Paths.TICKETS)
+            .whereEqualTo("createdBy", uid)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(10)
+            .get().await()
+            .toObjects(Ticket::class.java)
+            .count {
+                it.aiCategory.startsWith("SOS:") &&
+                        (it.createdAt?.toDate()?.time ?: Long.MAX_VALUE) >= sinceMillis
+            }
+    }
+
+    /** Recent photo hashes from this student's last 10 tickets (spam reuse guard). */
+    suspend fun recentPhotoHashes(uid: String): AppResult<List<String>> = safeCall {
+        db.collection(Paths.TICKETS)
+            .whereEqualTo("createdBy", uid)
+            .orderBy("createdAt", Query.Direction.DESCENDING)
+            .limit(10)
+            .get().await()
+            .toObjects(Ticket::class.java)
+            .flatMap { it.photoHashes }
     }
 
     // ---------------------------------------------------------------- observe
@@ -451,5 +524,5 @@ class TicketRepo(private val db: FirebaseFirestore) {
             e.message ?: "Something went wrong."
         }
 
-    private object ServerStamp
+
 }

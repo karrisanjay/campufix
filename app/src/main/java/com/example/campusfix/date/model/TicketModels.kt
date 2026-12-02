@@ -19,10 +19,12 @@ data class Ticket(
     val blockName: String = "",
     val floor: Int = 0,
     val roomNo: String = "",
+    val roomId: String = "",
     @get:PropertyName("isCommonArea") @set:PropertyName("isCommonArea")
     var isCommonArea: Boolean = false,
     val description: String = "",
     val photoCount: Int = 0,
+    val photoHashes: List<String> = emptyList(),
     val status: String = TicketStatus.SUBMITTED,
     val priority: String = Priority.MEDIUM,
     val aiCategory: String = "",

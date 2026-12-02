@@ -20,6 +20,8 @@ import com.example.campusfix.ui.common.LoadingBox
 import com.example.campusfix.ui.common.MessageBox
 import com.example.campusfix.ui.common.ScreenScaffold
 import java.util.Locale
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 
 @Composable
 fun AdminDashboardScreen(
@@ -43,8 +45,12 @@ fun AdminDashboardScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
-                    Text("Welcome, ${adminName.substringBefore(' ')}", style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        "Welcome, ${adminName.substringBefore(' ')}",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.semantics { heading() }
+                    )
                 }
                 if (data.emergencies > 0) {
                     item {
@@ -160,7 +166,7 @@ private fun Kpi(label: String, value: String, modifier: Modifier = Modifier, war
 private fun ChartCard(title: String, content: @Composable ColumnScope.() -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
+            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
             content()
         }
     }

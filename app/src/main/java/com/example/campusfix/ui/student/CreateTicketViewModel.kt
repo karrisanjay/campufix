@@ -14,12 +14,15 @@ import com.example.campusfix.data.model.Room
 import com.example.campusfix.data.model.SlaSettings
 import com.example.campusfix.data.model.Ticket
 import com.example.campusfix.data.repo.CreatedTicket
+import com.example.campusfix.data.repo.DraftRepo
 import com.example.campusfix.data.repo.MasterDataRepo
+import com.example.campusfix.data.repo.SavedTicketDraft
 import com.example.campusfix.data.repo.TicketDraft
 import com.example.campusfix.data.repo.TicketRepo
 import com.example.campusfix.ui.common.floorLabel
 import com.example.campusfix.util.AppResult
 import com.example.campusfix.util.ImageCompressor
+import com.example.campusfix.util.ImageHash
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,7 +63,15 @@ data class CreateTicketUiState(
     val duplicates: List<Ticket> = emptyList(),
     val duplicatesDismissed: Boolean = false,
     val meTooBusy: Boolean = false,
-    val meTooDone: Ticket? = null
+    val meTooDone: Ticket? = null,
+    val photoReuseWarning: String? = null,
+    val photoReuseConfirmed: Boolean = false,
+    // Phase 12
+    val qrLocked: Boolean = false,
+    val qrLabel: String = "",
+    // Phase 13
+    val hasDraft: Boolean = false,
+    val draftMessage: String? = null
 ) {
     val roomsOnFloor: List<Room>
         get() = if (floor == null) emptyList() else rooms.filter { it.floor == floor }
@@ -87,7 +98,10 @@ class CreateTicketViewModel(
     private val user: AppUser,
     private val master: MasterDataRepo,
     private val tickets: TicketRepo,
-    private val triageService: TriageService
+    private val triageService: TriageService,
+    private val draftRepo: DraftRepo,
+    private val initialBlockId: String? = null,
+    private val initialRoomId: String? = null
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(CreateTicketUiState())
@@ -100,9 +114,19 @@ class CreateTicketViewModel(
     private var pendingCameraUri: Uri? = null
     private var nextPhotoId = 0L
     private var analysisJob: Job? = null
+    private var savedDraft: SavedTicketDraft? = null
 
     init {
         loadMaster()
+        if (initialBlockId.isNullOrBlank()) {
+            viewModelScope.launch {
+                val d = withContext(Dispatchers.IO) { draftRepo.load(user.uid) }
+                if (d != null) {
+                    savedDraft = d
+                    _ui.update { it.copy(hasDraft = true) }
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------ master data
@@ -122,8 +146,83 @@ class CreateTicketViewModel(
                 return@launch
             }
             _ui.update { it.copy(categories = categories, blocks = blocks, loadingMaster = false) }
-            if (blocks.any { it.id == user.blockId }) selectBlock(user.blockId, prefillHomeRoom = true)
+            if (!initialBlockId.isNullOrBlank() && !initialRoomId.isNullOrBlank()) {
+                applyQrLocation(initialBlockId, initialRoomId, blocks)
+            } else if (blocks.any { it.id == user.blockId }) {
+                selectBlock(user.blockId, prefillHomeRoom = true)
+            }
         }
+    }
+
+    // ---------------------------------------------------------------- drafts
+
+    fun consumeDraftMessage() = _ui.update { it.copy(draftMessage = null) }
+
+    fun saveDraft() {
+        val s = _ui.value
+        val draft = SavedTicketDraft(
+            categoryId = s.categoryId,
+            subCategoryId = s.subCategoryId,
+            blockId = s.blockId,
+            floor = s.floor,
+            roomId = s.roomId,
+            roomText = s.roomText,
+            description = s.description,
+            photos = s.photos.map { it.bytes }
+        )
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { draftRepo.save(user.uid, draft) }
+            savedDraft = draft
+            _ui.update { it.copy(draftMessage = "Draft saved.") }
+        }
+    }
+
+    fun resumeDraft() {
+        val d = savedDraft ?: return
+        val restoredPhotos = d.photos.map { PhotoItem(nextPhotoId++, it) }
+        _ui.update {
+            it.copy(
+                categoryId = d.categoryId,
+                subCategoryId = d.subCategoryId,
+                description = d.description,
+                photos = restoredPhotos,
+                hasDraft = false,
+                draftMessage = "Draft restored."
+            )
+        }
+        val bId = d.blockId
+        if (!bId.isNullOrBlank()) {
+            viewModelScope.launch {
+                val rooms = roomCache[bId]
+                    ?: (master.getRooms(bId) as? AppResult.Success)?.data.orEmpty().also { roomCache[bId] = it }
+                _ui.update {
+                    it.copy(
+                        blockId = bId,
+                        rooms = rooms,
+                        roomsLoading = false,
+                        floor = d.floor,
+                        roomId = d.roomId,
+                        manualRoom = d.roomId == null && d.roomText.isNotBlank(),
+                        roomText = d.roomText
+                    )
+                }
+            }
+        }
+    }
+
+    fun discardDraft() {
+        savedDraft = null
+        _ui.update { it.copy(hasDraft = false, draftMessage = "Draft discarded.") }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { draftRepo.clear(user.uid) }
+        }
+    }
+
+    fun dismissPhotoReuse() = _ui.update { it.copy(photoReuseWarning = null, submitting = false) }
+
+    fun confirmPhotoReuse() {
+        _ui.update { it.copy(photoReuseWarning = null, photoReuseConfirmed = true) }
+        submit()
     }
 
     // ---------------------------------------------------------------- inputs
@@ -162,6 +261,30 @@ class CreateTicketViewModel(
         _ui.update { it.copy(floor = match.floor, roomId = match.id, manualRoom = false) }
     }
 
+    private fun applyQrLocation(blockId: String, roomId: String, blocks: List<Block>) {
+        viewModelScope.launch {
+            val rooms = (master.getRooms(blockId) as? AppResult.Success)?.data.orEmpty()
+            roomCache[blockId] = rooms
+            val block = blocks.firstOrNull { it.id == blockId }
+            val room = rooms.firstOrNull { it.id == roomId }
+            if (block != null && room != null && isRoomSelectable(blockId, room)) {
+                _ui.update {
+                    it.copy(
+                        blockId = block.id,
+                        floor = room.floor,
+                        rooms = rooms,
+                        roomsLoading = false,
+                        roomId = room.id,
+                        manualRoom = false,
+                        qrLocked = true,
+                        qrLabel = "${block.name}, ${floorLabel(room.floor)}, ${room.roomNo}" +
+                                if (room.isCommonArea) " (Common area)" else " (Your room)"
+                    )
+                }
+            }
+        }
+    }
+
     fun selectFloor(floor: Int) =
         _ui.update { it.copy(floor = floor, roomId = null, manualRoom = false, roomText = "", error = null) }
 
@@ -175,6 +298,12 @@ class CreateTicketViewModel(
 
     fun reportError(message: String) = _ui.update { it.copy(error = message) }
 
+    fun isRoomSelectable(blockId: String, room: Room): Boolean =
+        room.isCommonArea || com.example.campusfix.domain.RoomOwnership.isOwnRoom(user, blockId, room.roomNo)
+
+    fun applyScanned(blockId: String, roomId: String) = applyQrLocation(blockId, roomId, _ui.value.blocks)
+
+    fun unlockLocation() = _ui.update { it.copy(qrLocked = false, qrLabel = "", roomId = null, floor = null) }
     // ----------------------------------------------------------------- photos
 
     fun prepareCameraUri(): Uri {
@@ -221,6 +350,7 @@ class CreateTicketViewModel(
                 it.copy(
                     photoBusy = false,
                     photos = it.photos + added,
+                    photoReuseConfirmed = false,
                     error = if (failed > 0) "$failed photo(s) could not be read." else it.error
                 )
             }
@@ -228,7 +358,11 @@ class CreateTicketViewModel(
         }
     }
 
-    fun removePhoto(id: Long) = _ui.update { it.copy(photos = it.photos.filterNot { p -> p.id == id }) }
+    fun removePhoto(id: Long) = _ui.update { it.copy(
+        photos = it.photos.filterNot { p -> p.id == id },
+        photoReuseConfirmed = false
+    )
+    }
 
     // ------------------------------------------------------------- navigation
 
@@ -240,12 +374,21 @@ class CreateTicketViewModel(
                 s.subCategoryId == null -> "Choose the sub-category that matches your problem."
                 else -> null
             }
-            1 -> when {
-                s.blockId == null -> "Choose the block or building."
-                s.floor == null -> "Choose the floor."
-                s.isManualRoom && s.roomText.trim().isEmpty() -> "Type the room or area."
-                !s.isManualRoom && s.roomId == null -> "Choose the room or area."
-                else -> null
+            1 -> {
+                val blockId = s.blockId
+                val room = s.rooms.firstOrNull { it.id == s.roomId }
+                val isCommon = !s.isManualRoom && room?.isCommonArea == true
+                val roomNo = if (s.isManualRoom) s.roomText.trim() else room?.roomNo.orEmpty()
+                when {
+                    blockId == null -> "Choose the block or building."
+                    s.floor == null -> "Choose the floor."
+                    s.isManualRoom && roomNo.isEmpty() -> "Type the room or area."
+                    !s.isManualRoom && room == null -> "Choose the room or area."
+                    else -> when (val access = com.example.campusfix.domain.RoomOwnership.canReport(user, blockId, roomNo, isCommon)) {
+                        is com.example.campusfix.domain.RoomAccess.Allowed -> null
+                        is com.example.campusfix.domain.RoomAccess.Denied -> access.reason
+                    }
+                }
             }
             2 -> if (s.description.trim().length < 10) "Describe the problem in at least 10 characters." else null
             else -> null
@@ -360,6 +503,26 @@ class CreateTicketViewModel(
                 return@launch
             }
 
+            val newHashes = withContext(Dispatchers.Default) {
+                s.photos.mapNotNull { ImageHash.aHash(it.bytes) }
+            }
+            if (newHashes.isNotEmpty() && !_ui.value.photoReuseConfirmed) {
+                val oldHashes = (tickets.recentPhotoHashes(user.uid) as? AppResult.Success)?.data.orEmpty()
+                val reused = withContext(Dispatchers.Default) {
+                    newHashes.any { nh -> oldHashes.any { oh -> ImageHash.isSimilar(nh, oh) } }
+                }
+                if (reused) {
+                    _ui.update {
+                        it.copy(
+                            submitting = false,
+                            photoReuseWarning = "One of these photos looks the same as a photo on one of your recent " +
+                                    "tickets. If the problem came back, a fresh photo is best. Use it anyway?"
+                        )
+                    }
+                    return@launch
+                }
+            }
+
             val sla = (master.getSla() as? AppResult.Success)?.data ?: SlaSettings()
             val aiCat = s.categories.firstOrNull { it.id == triage.categoryId }
             val aiSub = aiCat?.subCategories?.firstOrNull { it.id == triage.subCategoryId }
@@ -371,6 +534,7 @@ class CreateTicketViewModel(
                 blockId = block.id,
                 blockName = block.name,
                 floor = floor,
+                roomId = if (manual) "" else room?.id.orEmpty(),
                 roomNo = roomNo,
                 isCommonArea = !manual && room?.isCommonArea == true,
                 description = s.description.trim(),
@@ -380,11 +544,15 @@ class CreateTicketViewModel(
                 aiPriority = triage.priority,
                 aiConfidence = triage.confidence,
                 aiReason = triage.reason,
-                isEmergency = triage.isEmergency
+                isEmergency = triage.isEmergency,
+                photoHashes = newHashes
             )
-            // sla is only used inside TicketRepo, passed through as before
             when (val r = tickets.createTicket(draft, user, sla)) {
-                is AppResult.Success -> _ui.update { it.copy(submitting = false, created = r.data) }
+                is AppResult.Success -> {
+                    withContext(Dispatchers.IO) { draftRepo.clear(user.uid) }
+                    savedDraft = null
+                    _ui.update { it.copy(submitting = false, created = r.data, hasDraft = false) }
+                }
                 is AppResult.Error -> _ui.update { it.copy(submitting = false, error = r.message) }
             }
         }

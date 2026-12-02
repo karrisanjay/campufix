@@ -8,15 +8,23 @@ import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.RateReview
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -29,23 +37,27 @@ import com.example.campusfix.AppContainer
 import com.example.campusfix.data.model.AppUser
 import com.example.campusfix.ui.auth.ChangePasswordScreen
 import com.example.campusfix.ui.auth.ChangePasswordViewModel
-import com.example.campusfix.ui.common.MessageBox
+import com.example.campusfix.ui.common.NotificationBellAction
+import com.example.campusfix.ui.common.NotificationsScreen
+import com.example.campusfix.ui.common.NotificationsViewModel
 import com.example.campusfix.ui.common.ProfileScreen
-import com.example.campusfix.ui.common.ScreenScaffold
 import com.example.campusfix.ui.common.vmFactory
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private object StudentRoutes {
     const val HOME = "student_home_tab"
     const val TICKETS = "student_tickets"
     const val SURVEYS = "student_surveys"
     const val PROFILE = "student_profile"
-    const val NEW_TICKET = "student_new_ticket"
+    const val NEW_TICKET = "student_new_ticket?blockId={blockId}&roomId={roomId}"
     const val TICKET_DETAIL = "student_ticket/{ticketId}"
     const val CHANGE_PASSWORD = "student_change_password"
+    const val TAKE_SURVEY = "student_survey/{surveyId}"
+    const val NOTIFICATIONS = "student_notifications"
+
+    fun newTicket(blockId: String = "", roomId: String = "") =
+        "student_new_ticket?blockId=$blockId&roomId=$roomId"
 
     fun ticketDetail(id: String) = "student_ticket/$id"
-    const val TAKE_SURVEY = "student_survey/{surveyId}"
     fun takeSurvey(id: String) = "student_survey/$id"
 }
 
@@ -69,6 +81,7 @@ fun StudentShell(
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
+    val context = LocalContext.current
 
     // One live ticket list shared by the Home and My tickets tabs.
     val ticketsVm: MyTicketsViewModel = viewModel(
@@ -78,7 +91,22 @@ fun StudentShell(
         factory = vmFactory { AnnouncementsViewModel(user, container.announcementRepo) }
     )
     val announcements by announcementsVm.items.collectAsStateWithLifecycle()
-    androidx.compose.runtime.LaunchedEffect(Unit) { announcementsVm.refresh() }
+    LaunchedEffect(Unit) { announcementsVm.refresh() }
+
+    val qrVm: QrScannerViewModel = viewModel(
+        factory = vmFactory { QrScannerViewModel(user, container.masterDataRepo) }
+    )
+    val qrUi by qrVm.ui.collectAsStateWithLifecycle()
+
+    val notifVm: NotificationsViewModel = viewModel(
+        factory = vmFactory { NotificationsViewModel(container.appContext, user.uid, container.notificationRepo) }
+    )
+    val notifUi by notifVm.ui.collectAsStateWithLifecycle()
+
+    val sosVm: SosViewModel = viewModel(
+        factory = vmFactory { SosViewModel(user, container.masterDataRepo, container.ticketRepo) }
+    )
+    var showSos by remember { mutableStateOf(false) }
 
     Scaffold(
         contentWindowInsets = WindowInsets.navigationBars,
@@ -112,7 +140,13 @@ fun StudentShell(
                 StudentHomeTab(
                     user = user,
                     vm = ticketsVm,
-                    onNewTicket = { nav.navigate(StudentRoutes.NEW_TICKET) },
+                    onNewTicket = { nav.navigate(StudentRoutes.newTicket()) },
+                    onScanQr = {
+                        qrVm.scan(context) { b, r ->
+                            nav.navigate(StudentRoutes.newTicket(b, r))
+                        }
+                    },
+                    onSos = { showSos = true },
                     onOpenTicket = { id -> nav.navigate(StudentRoutes.ticketDetail(id)) },
                     onSeeAll = {
                         nav.navigate(StudentRoutes.TICKETS) {
@@ -121,14 +155,27 @@ fun StudentShell(
                             restoreState = true
                         }
                     },
-                    announcements = announcements
+                    announcements = announcements,
+                    actions = {
+                        NotificationBellAction(notifUi.unreadCount) {
+                            nav.navigate(StudentRoutes.NOTIFICATIONS)
+                        }
+                    }
+                )
+            }
+
+            composable(StudentRoutes.NOTIFICATIONS) {
+                NotificationsScreen(
+                    vm = notifVm,
+                    onBack = { nav.popBackStack() },
+                    onOpenTicket = { id -> nav.navigate(StudentRoutes.ticketDetail(id)) }
                 )
             }
 
             composable(StudentRoutes.TICKETS) {
                 MyTicketsTab(
                     vm = ticketsVm,
-                    onNewTicket = { nav.navigate(StudentRoutes.NEW_TICKET) },
+                    onNewTicket = { nav.navigate(StudentRoutes.newTicket()) },
                     onOpenTicket = { id -> nav.navigate(StudentRoutes.ticketDetail(id)) }
                 )
             }
@@ -156,7 +203,8 @@ fun StudentShell(
                 ProfileScreen(
                     user = user,
                     onChangePassword = { nav.navigate(StudentRoutes.CHANGE_PASSWORD) },
-                    onLogout = onLogout
+                    onLogout = onLogout,
+                    prefsRepo = container.prefsRepo
                 )
             }
 
@@ -174,12 +222,27 @@ fun StudentShell(
                 )
             }
 
-            composable(StudentRoutes.NEW_TICKET) {
+            composable(
+                route = StudentRoutes.NEW_TICKET,
+                arguments = listOf(
+                    navArgument("blockId") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("roomId") { type = NavType.StringType; defaultValue = "" }
+                )
+            ) { entry ->
+                val b = entry.arguments?.getString("blockId").orEmpty()
+                val r = entry.arguments?.getString("roomId").orEmpty()
                 val vm: CreateTicketViewModel = viewModel(
+                    key = "new_ticket_${b}_$r",
                     factory = vmFactory {
                         CreateTicketViewModel(
-                            container.appContext, user, container.masterDataRepo,
-                            container.ticketRepo, container.triageService
+                            container.appContext,
+                            user,
+                            container.masterDataRepo,
+                            container.ticketRepo,
+                            container.triageService,
+                            container.draftRepo,
+                            initialBlockId = b.ifBlank { null },
+                            initialRoomId = r.ifBlank { null }
                         )
                     }
                 )
@@ -190,7 +253,8 @@ fun StudentShell(
                         nav.navigate(StudentRoutes.ticketDetail(id)) {
                             popUpTo(StudentRoutes.NEW_TICKET) { inclusive = true }
                         }
-                    }
+                    },
+                    onScan = { qrVm.scan(context) { b, r -> vm.applyScanned(b, r) } }
                 )
             }
 
@@ -206,5 +270,28 @@ fun StudentShell(
                 TicketDetailScreen(vm = vm, user = user, onBack = { nav.popBackStack() })
             }
         }
+    }
+
+    if (showSos) {
+        SosDialog(
+            user = user,
+            vm = sosVm,
+            onDismiss = { showSos = false },
+            onOpenTicket = { id ->
+                showSos = false
+                nav.navigate(StudentRoutes.ticketDetail(id))
+            }
+        )
+    }
+
+    if (qrUi.blockedTitle != null) {
+        AlertDialog(
+            onDismissRequest = qrVm::dismissDialog,
+            title = { Text(qrUi.blockedTitle!!) },
+            text = { Text(qrUi.blockedReason.orEmpty()) },
+            confirmButton = {
+                TextButton(onClick = qrVm::dismissDialog) { Text("OK") }
+            }
+        )
     }
 }

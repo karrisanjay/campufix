@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.campusfix.data.model.TicketFeedback
+import androidx.compose.foundation.layout.sizeIn
 
 private val tagRows = listOf(listOf("Quick", "Polite", "Clean work"), listOf("Late", "Incomplete"))
 
@@ -35,7 +36,10 @@ fun StarRow(rating: Int, onRate: ((Int) -> Unit)? = null) {
         for (i in 1..5) {
             val icon = if (i <= rating) Icons.Filled.Star else Icons.Filled.StarBorder
             if (onRate != null) {
-                IconButton(onClick = { onRate(i) }) {
+                IconButton(
+                    onClick = { onRate(i) },
+                    modifier = Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
                     Icon(icon, contentDescription = "$i stars", tint = MaterialTheme.colorScheme.primary)
                 }
             } else {

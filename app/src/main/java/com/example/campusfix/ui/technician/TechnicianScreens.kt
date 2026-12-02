@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,13 +37,14 @@ import com.example.campusfix.ui.common.ScreenScaffold
 import java.util.Locale
 
 @Composable
-fun TechnicianTasksTab(user: AppUser, vm: TechnicianTasksViewModel, onOpen: (String) -> Unit) {
+fun TechnicianTasksTab(user: AppUser, vm: TechnicianTasksViewModel, onOpen: (String) -> Unit,actions: @Composable RowScope.() -> Unit = {}) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val host = remember { SnackbarHostState() }
     MessageEffect(ui.message, host, vm::consumeMessage)
     val tasks = remember(ui.tickets) { sortTasks(ui.tickets.filter { it.status in TECH_ACTIVE_STATUSES }) }
 
-    ScreenScaffold(title = "My tasks", snackbarHostState = host) { padding ->
+
+    ScreenScaffold(title = "My tasks", snackbarHostState = host,actions = actions) { padding ->
         when {
             ui.loading -> LoadingBox(Modifier.padding(padding))
             ui.error != null && ui.tickets.isEmpty() ->

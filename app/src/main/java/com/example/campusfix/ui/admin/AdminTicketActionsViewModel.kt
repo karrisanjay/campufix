@@ -77,6 +77,28 @@ class AdminTicketActionsViewModel(
 
     fun reject(t: Ticket, reason: String, onOk: () -> Unit) =
         perform("Ticket rejected.", onOk) { repo.reject(t, reason, admin) }
+
     fun forceClose(t: Ticket, reason: String, onOk: () -> Unit) =
         perform("Ticket closed by override.", onOk) { repo.forceClose(t, reason, admin) }
+
+    fun warnReporter(t: Ticket, reason: String, onOk: () -> Unit) {
+        if (_ui.value.busy) return
+        _ui.update { it.copy(busy = true) }
+        viewModelScope.launch {
+            val count = (users.getUser(t.createdBy) as? AppResult.Success)?.data?.warningCount ?: 0
+            when (val r = users.warnStudent(t.createdBy, reason, count)) {
+                is AppResult.Success -> {
+                    _ui.update {
+                        it.copy(
+                            busy = false,
+                            message = if (r.data) "Warning #3 issued — account automatically deactivated."
+                            else "Warning issued to ${t.createdByName}."
+                        )
+                    }
+                    onOk()
+                }
+                is AppResult.Error -> _ui.update { it.copy(busy = false, message = r.message) }
+            }
+        }
+    }
 }

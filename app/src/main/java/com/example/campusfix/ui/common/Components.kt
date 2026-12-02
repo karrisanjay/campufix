@@ -43,7 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.example.campusfix.data.model.Category
 
 /**
- * Standard screen frame: top bar with optional back arrow, optional snackbar.
+ * Standard screen frame: top bar with optional back arrow, automatic offline banner, optional snackbar.
  * Window insets are handled by the top bar / bottom navigation bar, not by the Scaffold body.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -58,17 +58,20 @@ fun ScreenScaffold(
 ) {
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text(title) },
-                navigationIcon = {
-                    if (onBack != null) {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            Column {
+                TopAppBar(
+                    title = { Text(title) },
+                    navigationIcon = {
+                        if (onBack != null) {
+                            IconButton(onClick = onBack) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                            }
                         }
-                    }
-                },
-                actions = actions
-            )
+                    },
+                    actions = actions
+                )
+                OfflineBanner()
+            }
         },
         snackbarHost = { if (snackbarHostState != null) SnackbarHost(snackbarHostState) },
         floatingActionButton = floatingActionButton,

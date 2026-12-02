@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 
 class AnnouncementsViewModel(
     private val user: AppUser,
@@ -37,7 +39,11 @@ class AnnouncementsViewModel(
 fun AnnouncementsBoard(items: List<Announcement>) {
     if (items.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Notices & outages", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Notices & outages",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() }
+        )
         items.take(3).forEach { a ->
             val outage = a.type == "outage"
             Card(

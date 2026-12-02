@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -29,6 +30,9 @@ import com.example.campusfix.AppContainer
 import com.example.campusfix.data.model.AppUser
 import com.example.campusfix.ui.auth.ChangePasswordScreen
 import com.example.campusfix.ui.auth.ChangePasswordViewModel
+import com.example.campusfix.ui.common.NotificationBellAction
+import com.example.campusfix.ui.common.NotificationsScreen
+import com.example.campusfix.ui.common.NotificationsViewModel
 import com.example.campusfix.ui.common.ProfileScreen
 import com.example.campusfix.ui.common.vmFactory
 import com.example.campusfix.ui.student.TicketDetailViewModel
@@ -40,6 +44,7 @@ private object TechRoutes {
     const val PROFILE = "tech_profile"
     const val CHANGE_PASSWORD = "tech_change_password"
     const val DETAIL = "tech_task/{ticketId}"
+    const val NOTIFICATIONS = "tech_notifications"
     fun detail(id: String) = "tech_task/$id"
 }
 
@@ -62,6 +67,10 @@ fun TechnicianShell(user: AppUser, container: AppContainer, onLogout: () -> Unit
     val tasksVm: TechnicianTasksViewModel = viewModel(
         factory = vmFactory { TechnicianTasksViewModel(user, container.technicianRepo) }
     )
+    val notifVm: NotificationsViewModel = viewModel(
+        factory = vmFactory { NotificationsViewModel(container.appContext, user.uid, container.notificationRepo) }
+    )
+    val notifUi by notifVm.ui.collectAsStateWithLifecycle()
 
     Scaffold(
         contentWindowInsets = WindowInsets.navigationBars,
@@ -92,7 +101,23 @@ fun TechnicianShell(user: AppUser, container: AppContainer, onLogout: () -> Unit
             modifier = Modifier.padding(inner)
         ) {
             composable(TechRoutes.TASKS) {
-                TechnicianTasksTab(user, tasksVm) { id -> nav.navigate(TechRoutes.detail(id)) }
+                TechnicianTasksTab(
+                    user = user,
+                    vm = tasksVm,
+                    onOpen = { id -> nav.navigate(TechRoutes.detail(id)) },
+                    actions = {
+                        NotificationBellAction(notifUi.unreadCount) {
+                            nav.navigate(TechRoutes.NOTIFICATIONS)
+                        }
+                    }
+                )
+            }
+            composable(TechRoutes.NOTIFICATIONS) {
+                NotificationsScreen(
+                    vm = notifVm,
+                    onBack = { nav.popBackStack() },
+                    onOpenTicket = { id -> nav.navigate(TechRoutes.detail(id)) }
+                )
             }
             composable(TechRoutes.HISTORY) {
                 TechnicianHistoryTab(tasksVm) { id -> nav.navigate(TechRoutes.detail(id)) }
@@ -102,7 +127,8 @@ fun TechnicianShell(user: AppUser, container: AppContainer, onLogout: () -> Unit
                 ProfileScreen(
                     user = user,
                     onChangePassword = { nav.navigate(TechRoutes.CHANGE_PASSWORD) },
-                    onLogout = onLogout
+                    onLogout = onLogout,
+                    prefsRepo = container.prefsRepo
                 )
             }
             composable(TechRoutes.CHANGE_PASSWORD) {
@@ -115,7 +141,6 @@ fun TechnicianShell(user: AppUser, container: AppContainer, onLogout: () -> Unit
                 )
             }
 
-            // ---- comment out this whole block until Part 2 is pasted ----
             composable(
                 route = TechRoutes.DETAIL,
                 arguments = listOf(navArgument("ticketId") { type = NavType.StringType })
@@ -133,7 +158,6 @@ fun TechnicianShell(user: AppUser, container: AppContainer, onLogout: () -> Unit
                     detailVm = detailVm, actionsVm = actionsVm, tech = user, onBack = { nav.popBackStack() }
                 )
             }
-            // ---- end of block ----
         }
     }
 }

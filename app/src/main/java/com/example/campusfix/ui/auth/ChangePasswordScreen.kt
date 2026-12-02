@@ -30,6 +30,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.campusfix.ui.common.PasswordField
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.material3.ScaffoldDefaults
 
 /** Used for the forced first-login change and from the Profile screens. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -45,6 +47,7 @@ fun ChangePasswordScreen(
     val ui by vm.ui.collectAsStateWithLifecycle()
 
     Scaffold(
+        contentWindowInsets = if (forced) ScaffoldDefaults.contentWindowInsets else WindowInsets(0, 0, 0, 0),
         topBar = {
             if (!forced && onBack != null) {
                 TopAppBar(

@@ -29,6 +29,7 @@ class MasterDataRepo(
             .sortedBy { it.name }
     }
 
+
     /** Every block including inactive ones (admin screens). */
     suspend fun getAllBlocks(): AppResult<List<Block>> = safeCall {
         db.collection(Paths.BLOCKS).get().await()
@@ -84,6 +85,13 @@ class MasterDataRepo(
             )
     }
 
+
+    /** Fetches one room by document ID (used to verify isCommonArea and roomNo from Firestore). */
+    suspend fun getRoom(blockId: String, roomId: String): AppResult<Room?> = safeCall {
+        db.collection(Paths.BLOCKS).document(blockId)
+            .collection(Paths.ROOMS).document(roomId)
+            .get().await().toObject(Room::class.java)
+    }
     /** Creates rooms prefix+from ... prefix+to on one floor. Re-running overwrites, never duplicates. */
     suspend fun addRoomRange(
         blockId: String, floor: Int, from: Int, to: Int, prefix: String

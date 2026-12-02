@@ -30,5 +30,8 @@ data class AppUser(
     val ratingCount: Int = 0,
     val resolvedCount: Int = 0,
     // admin
-    val designation: String = ""
+    val designation: String = "",
+    // moderation / spam guard
+    val warningCount: Int = 0,
+    val lastWarning: String = ""
 )
