@@ -58,6 +58,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.material3.OutlinedButton
+import com.example.campusfix.domain.AdminScope
 
 data class QrAdminUiState(
     val blocks: List<Block> = emptyList(),
@@ -68,7 +69,7 @@ data class QrAdminUiState(
     val error: String? = null
 )
 
-class QrCodesViewModel(private val master: MasterDataRepo) : ViewModel() {
+class QrCodesViewModel(private val master: MasterDataRepo, private val scope: AdminScope) : ViewModel() {
 
     private val _ui = MutableStateFlow(QrAdminUiState())
     val ui: StateFlow<QrAdminUiState> = _ui.asStateFlow()
@@ -83,7 +84,7 @@ class QrCodesViewModel(private val master: MasterDataRepo) : ViewModel() {
             when (val r = master.getAllBlocks()) {
                 is AppResult.Error -> _ui.update { it.copy(loading = false, error = r.message) }
                 is AppResult.Success -> {
-                    val active = r.data.filter { it.isActive }
+                    val active = r.data.filter { it.isActive && scope.allows(it.id) }
                     _ui.update { it.copy(blocks = active, loading = false) }
                     active.firstOrNull()?.let { selectBlock(it) }
                 }

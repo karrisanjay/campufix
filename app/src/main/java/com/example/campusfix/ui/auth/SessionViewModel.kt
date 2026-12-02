@@ -66,6 +66,15 @@ class SessionViewModel(
             }
         }
     }
+    /** Reloads the profile silently (no splash). Emits only if something really changed. */
+    fun reloadProfileQuietly() {
+        val uid = authRepo.currentUid ?: return
+        if (_state.value !is SessionState.Ready) return
+        viewModelScope.launch {
+            val r = authRepo.loadProfile(uid)
+            if (r is AppResult.Success) _state.value = evaluate(r.data)
+        }
+    }
 
     fun onLoggedIn(user: AppUser) {
         freshLogin = true

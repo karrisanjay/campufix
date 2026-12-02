@@ -10,6 +10,8 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import kotlinx.coroutines.tasks.await
+import com.example.campusfix.data.model.AppUser
+import com.example.campusfix.data.model.Role
 
 class AuditRepo(
     private val auth: FirebaseAuth,
@@ -30,11 +32,16 @@ class AuditRepo(
         )
     }
 
-    suspend fun latest(limit: Long = 100): AppResult<List<AuditLog>> = safeCall {
-        db.collection(Paths.AUDIT_LOGS)
-            .orderBy("at", Query.Direction.DESCENDING)
-            .limit(limit)
-            .get().await()
-            .toObjects(AuditLog::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+    /** Master: everything. Admin: only their own actions. */
+    suspend fun latest(admin: AppUser, limit: Long = 100): AppResult<List<AuditLog>> = safeCall {
+        val est = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+        if (admin.role == Role.MASTER) {
+            db.collection(Paths.AUDIT_LOGS).orderBy("at", Query.Direction.DESCENDING).limit(limit).get().await()
+                .toObjects(AuditLog::class.java, est)
+        } else {
+            db.collection(Paths.AUDIT_LOGS).whereEqualTo("byUid", admin.uid).limit(limit).get().await()
+                .toObjects(AuditLog::class.java, est)
+                .sortedByDescending { it.at?.toDate()?.time ?: 0L }
+        }
     }
 }

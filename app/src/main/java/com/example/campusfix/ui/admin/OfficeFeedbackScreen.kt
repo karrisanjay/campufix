@@ -15,6 +15,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.example.campusfix.data.repo.OfficeFeedback
 import com.example.campusfix.data.repo.SurveyRepo
+import com.example.campusfix.domain.AdminScope
 import com.example.campusfix.ui.common.LoadingBox
 import com.example.campusfix.ui.common.MessageBox
 import com.example.campusfix.ui.common.ScreenScaffold
@@ -32,7 +33,7 @@ data class OfficeFeedbackUiState(
     val error: String? = null
 )
 
-class OfficeFeedbackViewModel(private val repo: SurveyRepo) : ViewModel() {
+class OfficeFeedbackViewModel(private val repo: SurveyRepo, private val scope: AdminScope) : ViewModel() {
     private val _ui = MutableStateFlow(OfficeFeedbackUiState())
     val ui: StateFlow<OfficeFeedbackUiState> = _ui.asStateFlow()
 
@@ -43,7 +44,7 @@ class OfficeFeedbackViewModel(private val repo: SurveyRepo) : ViewModel() {
     fun load() {
         _ui.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
-            when (val r = repo.getOfficeFeedback()) {
+            when (val r = repo.getOfficeFeedback(scope)) {
                 is AppResult.Success -> _ui.update { it.copy(items = r.data, loading = false) }
                 is AppResult.Error -> _ui.update { it.copy(loading = false, error = r.message) }
             }

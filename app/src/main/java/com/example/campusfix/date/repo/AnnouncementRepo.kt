@@ -32,8 +32,15 @@ class AnnouncementRepo(
             }
     }
 
-    suspend fun getAll(): AppResult<List<Announcement>> = safeCall {
-        latest().await().toObjects(Announcement::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+    suspend fun getAll(admin: AppUser): AppResult<List<Announcement>> = safeCall {
+        if (admin.role == Role.MASTER) {
+            latest().await()
+                .toObjects(Announcement::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        } else {
+            db.collection(Paths.ANNOUNCEMENTS).whereEqualTo("byUid", admin.uid).get().await()
+                .toObjects(Announcement::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                .sortedByDescending { it.at?.toDate()?.time ?: 0L }
+        }
     }
 
     suspend fun create(
@@ -42,6 +49,9 @@ class AnnouncementRepo(
         require(title.trim().length >= 3) { "Enter a title." }
         require(body.trim().length >= 5) { "Write the message." }
         require(hours in 1..720) { "Duration must be 1 to 720 hours." }
+        if (admin.role != Role.MASTER) {
+            require(blockId != null && blockId in admin.blockIds) { "Choose one of your own blocks." }
+        }
         val ref = db.collection(Paths.ANNOUNCEMENTS).document()
         ref.set(
             mapOf(

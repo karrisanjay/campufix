@@ -71,14 +71,14 @@ data class SurveysUiState(
     val error: String? = null
 )
 
-class SurveysViewModel(private val repo: SurveyRepo) : ViewModel() {
+class SurveysViewModel(private val repo: SurveyRepo, private val admin: AppUser) : ViewModel() {
     private val _ui = MutableStateFlow(SurveysUiState())
     val ui: StateFlow<SurveysUiState> = _ui.asStateFlow()
 
     fun refresh() {
         _ui.update { it.copy(loading = it.surveys.isEmpty(), error = null) }
         viewModelScope.launch {
-            when (val r = repo.getAll()) {
+            when (val r = repo.getAll(admin)) {
                 is AppResult.Success -> _ui.update { it.copy(surveys = r.data, loading = false) }
                 is AppResult.Error -> _ui.update { it.copy(loading = false, error = r.message) }
             }

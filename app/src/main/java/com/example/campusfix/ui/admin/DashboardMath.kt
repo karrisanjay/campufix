@@ -32,7 +32,7 @@ private const val DAY = 86_400_000L
 
 private fun ms(t: com.google.firebase.Timestamp?): Long? = t?.toDate()?.time
 
-fun computeDashboard(last30: List<Ticket>, active: List<Ticket>, now: Long = System.currentTimeMillis()): DashboardData {
+fun computeDashboard(last30: List<Ticket>, active: List<Ticket>, now: Long = System.currentTimeMillis(), blockLimit: Int = 6): DashboardData {
     val startOfToday = Calendar.getInstance().apply {
         set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
     }.timeInMillis
@@ -90,7 +90,7 @@ fun computeDashboard(last30: List<Ticket>, active: List<Ticket>, now: Long = Sys
         byCategory = last30.groupBy { it.categoryName }.map { it.key to it.value.size }
             .sortedByDescending { it.second }.take(6),
         byBlock = last30.groupBy { it.blockName }.map { it.key to it.value.size }
-            .sortedByDescending { it.second }.take(6),
+            .take(blockLimit),
         trend = trend,
         leaders = leaders,
         chronic = chronic

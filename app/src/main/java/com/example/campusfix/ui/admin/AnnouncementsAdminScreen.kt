@@ -21,6 +21,7 @@ import com.example.campusfix.data.model.AppUser
 import com.example.campusfix.data.model.Block
 import com.example.campusfix.data.repo.AnnouncementRepo
 import com.example.campusfix.data.repo.MasterDataRepo
+import com.example.campusfix.domain.AdminScope
 import com.example.campusfix.ui.common.*
 import com.example.campusfix.util.AppResult
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,7 +42,8 @@ data class AnnouncementsUiState(
 class AnnouncementsAdminViewModel(
     private val admin: AppUser,
     private val repo: AnnouncementRepo,
-    private val master: MasterDataRepo
+    private val master: MasterDataRepo,
+    private val scope: AdminScope
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(AnnouncementsUiState())
@@ -50,7 +52,8 @@ class AnnouncementsAdminViewModel(
     init {
         refresh()
         viewModelScope.launch {
-            val b = (master.getAllBlocks() as? AppResult.Success)?.data.orEmpty().filter { it.isActive }
+            val b = (master.getAllBlocks() as? AppResult.Success)?.data.orEmpty()
+                .filter { it.isActive && scope.allows(it.id) }
             _ui.update { it.copy(blocks = b) }
         }
     }
@@ -58,7 +61,7 @@ class AnnouncementsAdminViewModel(
     fun refresh() {
         _ui.update { it.copy(loading = it.items.isEmpty(), error = null) }
         viewModelScope.launch {
-            when (val r = repo.getAll()) {
+            when (val r = repo.getAll(admin)) {
                 is AppResult.Success -> _ui.update { it.copy(items = r.data, loading = false) }
                 is AppResult.Error -> _ui.update { it.copy(loading = false, error = r.message) }
             }
@@ -92,7 +95,11 @@ class AnnouncementsAdminViewModel(
 }
 
 @Composable
-fun AnnouncementsAdminScreen(vm: AnnouncementsAdminViewModel, onBack: () -> Unit) {
+fun AnnouncementsAdminScreen(
+    vm: AnnouncementsAdminViewModel,
+    onBack: () -> Unit,
+    canAll: Boolean
+) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val host = remember { SnackbarHostState() }
     var showNew by remember { mutableStateOf(false) }
@@ -139,7 +146,10 @@ fun AnnouncementsAdminScreen(vm: AnnouncementsAdminViewModel, onBack: () -> Unit
 
     if (showNew) {
         NewAnnouncementDialog(
-            blocks = ui.blocks, busy = ui.busy, onDismiss = { showNew = false },
+            blocks = ui.blocks,
+            busy = ui.busy,
+            canAll = canAll,
+            onDismiss = { showNew = false },
             onPost = { t, b, ty, blk, h -> vm.create(t, b, ty, blk, h) { showNew = false } }
         )
     }
@@ -149,13 +159,14 @@ fun AnnouncementsAdminScreen(vm: AnnouncementsAdminViewModel, onBack: () -> Unit
 private fun NewAnnouncementDialog(
     blocks: List<Block>,
     busy: Boolean,
+    canAll: Boolean,
     onDismiss: () -> Unit,
     onPost: (title: String, body: String, type: String, blockId: String?, hours: Int) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
     var body by remember { mutableStateOf("") }
     var outage by remember { mutableStateOf(false) }
-    var blockIndex by remember { mutableIntStateOf(-1) }      // -1 = all blocks
+    var blockIndex by remember { mutableIntStateOf(if (canAll) -1 else 0) }
     var hours by remember { mutableStateOf("24") }
 
     AlertDialog(
@@ -173,8 +184,10 @@ private fun NewAnnouncementDialog(
                     listOf("Notice", "Outage (shown in red)"), { outage = it == 1 }
                 )
                 DropdownField(
-                    "Audience", if (blockIndex < 0) "All blocks" else blocks[blockIndex].name,
-                    listOf("All blocks") + blocks.map { it.name }, { blockIndex = it - 1 }
+                    "Audience",
+                    if (blockIndex < 0) "All blocks" else blocks.getOrNull(blockIndex)?.name.orEmpty(),
+                    (if (canAll) listOf("All blocks") else emptyList()) + blocks.map { it.name },
+                    { i -> blockIndex = if (canAll) i - 1 else i }
                 )
                 AppTextField(
                     hours, { hours = it.filter(Char::isDigit).take(3) }, "Visible for (hours)",
@@ -185,8 +198,13 @@ private fun NewAnnouncementDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    onPost(title, body, if (outage) "outage" else "notice",
-                        blocks.getOrNull(blockIndex)?.id, hours.toIntOrNull() ?: 24)
+                    onPost(
+                        title,
+                        body,
+                        if (outage) "outage" else "notice",
+                        blocks.getOrNull(blockIndex)?.id,
+                        hours.toIntOrNull() ?: 24
+                    )
                 },
                 enabled = !busy
             ) { Text(if (busy) "Posting..." else "Post") }

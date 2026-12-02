@@ -374,6 +374,7 @@ fun TicketDetailScreen(
 }
 
 private fun roleSuffix(role: String): String = when (role) {
+    Role.MASTER -> " (Master)"
     Role.ADMIN -> " (Admin)"
     Role.TECHNICIAN -> " (Technician)"
     else -> ""

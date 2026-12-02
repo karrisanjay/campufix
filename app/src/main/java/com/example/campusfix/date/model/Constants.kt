@@ -4,6 +4,7 @@ object Role {
     const val STUDENT = "student"
     const val TECHNICIAN = "technician"
     const val ADMIN = "admin"
+    const val MASTER = "master"
 }
 
 object Residency {

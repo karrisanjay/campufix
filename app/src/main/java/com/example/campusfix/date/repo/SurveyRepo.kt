@@ -17,6 +17,8 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.ServerTimestamp
 import kotlinx.coroutines.tasks.await
 import java.util.Date
+import com.example.campusfix.data.model.Role
+import com.example.campusfix.domain.AdminScope
 
 data class SurveyInput(
     val title: String,
@@ -50,9 +52,16 @@ class SurveyRepo(
 
     // ------------------------------------------------------------------ admin
 
-    suspend fun getAll(): AppResult<List<Survey>> = safeCall {
-        surveys.orderBy("createdAt", Query.Direction.DESCENDING).get().await()
-            .toObjects(Survey::class.java, ESTIMATE)
+    /** Master: every survey. Admin: only the surveys that admin created. */
+    suspend fun getAll(admin: AppUser): AppResult<List<Survey>> = safeCall {
+        if (admin.role == Role.MASTER) {
+            surveys.orderBy("createdAt", Query.Direction.DESCENDING).get().await()
+                .toObjects(Survey::class.java, ESTIMATE)
+        } else {
+            surveys.whereEqualTo("createdBy", admin.uid).get().await()
+                .toObjects(Survey::class.java, ESTIMATE)
+                .sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
+        }
     }
 
     suspend fun getSurvey(id: String): AppResult<Survey> = safeCall {
@@ -63,6 +72,10 @@ class SurveyRepo(
     suspend fun create(input: SurveyInput, publish: Boolean, admin: AppUser): AppResult<String> = safeCall {
         require(input.title.trim().length >= 3) { "Enter a survey title." }
         require(input.questions.isNotEmpty()) { "Add at least one question." }
+        if (admin.role != Role.MASTER) {
+            require(input.audience == "block") { "Admins can run surveys only for their own blocks." }
+            require(input.blockIds.all { it in admin.blockIds }) { "You can only choose blocks assigned to you." }
+        }
         require(input.audience != "block" || input.blockIds.isNotEmpty()) { "Choose at least one block." }
         val now = System.currentTimeMillis()
         val ref = surveys.document()
@@ -124,9 +137,19 @@ class SurveyRepo(
             .toObjects(SurveyResponse::class.java, ESTIMATE)
     }
 
-    suspend fun getOfficeFeedback(limit: Long = 100): AppResult<List<OfficeFeedback>> = safeCall {
-        db.collection(OFFICE_FEEDBACK).orderBy("at", Query.Direction.DESCENDING).limit(limit).get().await()
-            .toObjects(OfficeFeedback::class.java, ESTIMATE)
+    /** Master: all feedback. Admin: feedback sent by students of the assigned blocks. */
+    suspend fun getOfficeFeedback(scope: AdminScope, limit: Long = 100): AppResult<List<OfficeFeedback>> = safeCall {
+        val col = db.collection(OFFICE_FEEDBACK)
+        val all = if (scope.isMaster) {
+            col.orderBy("at", Query.Direction.DESCENDING).limit(limit).get().await()
+                .toObjects(OfficeFeedback::class.java, ESTIMATE)
+        } else {
+            scope.blockIds.flatMap { b ->
+                col.whereEqualTo("blockId", b).limit(limit).get().await()
+                    .toObjects(OfficeFeedback::class.java, ESTIMATE)
+            }
+        }
+        all.sortedByDescending { it.at?.toDate()?.time ?: 0L }.take(limit.toInt())
     }
 
     // ---------------------------------------------------------------- student
@@ -168,6 +191,7 @@ class SurveyRepo(
                 "regNo" to user.regNo,
                 "blockName" to user.blockName,
                 "text" to text.trim(),
+                "blockId" to user.blockId,
                 "at" to FieldValue.serverTimestamp()
             )
         ).await()

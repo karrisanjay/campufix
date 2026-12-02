@@ -22,6 +22,7 @@ android {
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -36,6 +37,14 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+    signingConfigs {
+        create("release") {
+            storeFile = file("your-keystore.jks")
+            storePassword = "..."
+            keyAlias = "..."
+            keyPassword = "..."
+        }
     }
 }
 

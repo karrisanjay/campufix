@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.example.campusfix.domain.AdminScope
 
 data class AdminActionsUiState(
     val technicians: List<AppUser> = emptyList(),
@@ -28,11 +29,13 @@ class AdminTicketActionsViewModel(
     private val admin: AppUser,
     private val repo: AdminTicketRepo,
     private val users: UserAdminRepo,
-    private val master: MasterDataRepo
+    private val master: MasterDataRepo,
+    private val scope: AdminScope
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(AdminActionsUiState())
     val ui: StateFlow<AdminActionsUiState> = _ui.asStateFlow()
+
 
     init {
         loadSupport()
@@ -41,7 +44,7 @@ class AdminTicketActionsViewModel(
     fun loadSupport() {
         viewModelScope.launch {
             val techs = (users.getUsers(Role.TECHNICIAN) as? AppResult.Success)?.data.orEmpty().filter { it.isActive }
-            val load = (repo.workload() as? AppResult.Success)?.data.orEmpty()
+            val load = (repo.workload(scope) as? AppResult.Success)?.data.orEmpty()
             val sla = (master.getSla() as? AppResult.Success)?.data ?: SlaSettings()
             _ui.update { it.copy(technicians = techs, workload = load, sla = sla) }
         }
@@ -97,7 +100,15 @@ class AdminTicketActionsViewModel(
                     }
                     onOk()
                 }
-                is AppResult.Error -> _ui.update { it.copy(busy = false, message = r.message) }
+                is AppResult.Error -> _ui.update {
+                    it.copy(
+                        busy = false,
+                        message = if (r.message.contains("PERMISSION", ignoreCase = true) ||
+                            r.message.contains("permission", ignoreCase = true))
+                            "This student belongs to another block. Only the master can warn them."
+                        else r.message
+                    )
+                }
             }
         }
     }

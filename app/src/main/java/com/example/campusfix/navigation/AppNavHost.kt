@@ -28,6 +28,8 @@ import com.example.campusfix.ui.common.vmFactory
 import com.example.campusfix.ui.admin.AdminShell
 import com.example.campusfix.ui.technician.TechnicianShell
 import com.example.campusfix.ui.student.StudentShell
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 
 @Composable
 fun AppNavHost(sessionVm: SessionViewModel, container: AppContainer) {
@@ -46,7 +48,7 @@ fun AppNavHost(sessionVm: SessionViewModel, container: AppContainer) {
         is SessionState.NeedsPasswordChange -> Routes.CHANGE_PASSWORD
         is SessionState.Disabled -> Routes.DISABLED
         is SessionState.Ready -> when (s.user.role) {
-            Role.ADMIN -> Routes.ADMIN_HOME
+            Role.ADMIN, Role.MASTER -> Routes.ADMIN_HOME
             Role.TECHNICIAN -> Routes.TECHNICIAN_HOME
             else -> Routes.STUDENT_HOME
         }
@@ -60,6 +62,7 @@ fun AppNavHost(sessionVm: SessionViewModel, container: AppContainer) {
             }
         }
     }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { sessionVm.reloadProfileQuietly() }
 
     NavHost(navController = nav, startDestination = Routes.SPLASH) {
 
@@ -142,7 +145,7 @@ fun AppNavHost(sessionVm: SessionViewModel, container: AppContainer) {
 
         composable(Routes.ADMIN_HOME) {
             val user = (session as? SessionState.Ready)?.user
-            if (user != null && user.role == Role.ADMIN) {
+            if (user != null && (user.role == Role.ADMIN || user.role == Role.MASTER)) {
                 AdminShell(
                     user = user,
                     container = container,

@@ -31,6 +31,7 @@ data class AppUser(
     val resolvedCount: Int = 0,
     // admin
     val designation: String = "",
+    val blockIds: List<String> = emptyList(),
     // moderation / spam guard
     val warningCount: Int = 0,
     val lastWarning: String = ""

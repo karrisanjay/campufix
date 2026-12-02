@@ -6,6 +6,7 @@ import com.example.campusfix.data.model.AppUser
 import com.example.campusfix.data.model.Ticket
 import com.example.campusfix.data.model.TicketStatus
 import com.example.campusfix.data.repo.AdminTicketRepo
+import com.example.campusfix.domain.AdminScope
 import com.example.campusfix.util.AppResult
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,7 +59,8 @@ fun duplicateGroups(tickets: List<Ticket>): List<List<Ticket>> =
 
 class AdminTicketsViewModel(
     private val admin: AppUser,
-    private val repo: AdminTicketRepo
+    private val repo: AdminTicketRepo,
+    private val scope: AdminScope
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(AdminTicketsUiState())
@@ -76,7 +78,7 @@ class AdminTicketsViewModel(
         latestJob?.cancel()
         _ui.update { it.copy(loading = it.tickets.isEmpty(), error = null) }
         latestJob = viewModelScope.launch {
-            repo.observeLatest(_ui.value.limit).collect { r ->
+            repo.observeLatest(scope, _ui.value.limit).collect { r ->
                 when (r) {
                     is AppResult.Success -> _ui.update { it.copy(tickets = r.data, loading = false, error = null) }
                     is AppResult.Error -> _ui.update { it.copy(loading = false, error = r.message) }
@@ -88,7 +90,7 @@ class AdminTicketsViewModel(
     private fun startSubmitted() {
         submittedJob?.cancel()
         submittedJob = viewModelScope.launch {
-            repo.observeByStatus(TicketStatus.SUBMITTED).collect { r ->
+            repo.observeByStatus(scope, TicketStatus.SUBMITTED).collect { r ->
                 if (r is AppResult.Success) _ui.update { it.copy(submitted = r.data) }
             }
         }

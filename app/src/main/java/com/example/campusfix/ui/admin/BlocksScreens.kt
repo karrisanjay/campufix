@@ -48,6 +48,7 @@ import com.example.campusfix.data.model.Block
 import com.example.campusfix.data.model.BlockType
 import com.example.campusfix.data.model.Room
 import com.example.campusfix.data.repo.MasterDataRepo
+import com.example.campusfix.domain.AdminScope
 import com.example.campusfix.ui.common.AppTextField
 import com.example.campusfix.ui.common.ConfirmDialog
 import com.example.campusfix.ui.common.DropdownField
@@ -72,7 +73,10 @@ data class BlocksUiState(
     val message: String? = null
 )
 
-class BlocksViewModel(private val repo: MasterDataRepo) : ViewModel() {
+class BlocksViewModel(
+    private val repo: MasterDataRepo,
+    private val scope: AdminScope
+) : ViewModel() {
 
     private val _ui = MutableStateFlow(BlocksUiState())
     val ui: StateFlow<BlocksUiState> = _ui.asStateFlow()
@@ -81,7 +85,9 @@ class BlocksViewModel(private val repo: MasterDataRepo) : ViewModel() {
         _ui.update { it.copy(loading = it.blocks.isEmpty(), error = null) }
         viewModelScope.launch {
             when (val r = repo.getAllBlocks()) {
-                is AppResult.Success -> _ui.update { it.copy(blocks = r.data, loading = false) }
+                is AppResult.Success -> _ui.update {
+                    it.copy(blocks = r.data.filter { b -> scope.allows(b.id) }, loading = false)
+                }
                 is AppResult.Error -> _ui.update { it.copy(loading = false, error = r.message) }
             }
         }
@@ -115,7 +121,12 @@ class BlocksViewModel(private val repo: MasterDataRepo) : ViewModel() {
 }
 
 @Composable
-fun BlocksScreen(vm: BlocksViewModel, onBack: () -> Unit, onOpenBlock: (String) -> Unit) {
+fun BlocksScreen(
+    vm: BlocksViewModel,
+    onBack: () -> Unit,
+    onOpenBlock: (String) -> Unit,
+    canAdd: Boolean
+) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val host = remember { SnackbarHostState() }
     var showAdd by remember { mutableStateOf(false) }
@@ -128,11 +139,13 @@ fun BlocksScreen(vm: BlocksViewModel, onBack: () -> Unit, onOpenBlock: (String) 
         onBack = onBack,
         snackbarHostState = host,
         floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = { showAdd = true },
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                text = { Text("Add block") }
-            )
+            if (canAdd) {
+                ExtendedFloatingActionButton(
+                    onClick = { showAdd = true },
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    text = { Text("Add block") }
+                )
+            }
         }
     ) { padding ->
         when {
@@ -140,8 +153,11 @@ fun BlocksScreen(vm: BlocksViewModel, onBack: () -> Unit, onOpenBlock: (String) 
             ui.error != null && ui.blocks.isEmpty() ->
                 MessageBox(ui.error!!, "Retry", vm::refresh, Modifier.padding(padding))
             ui.blocks.isEmpty() ->
-                MessageBox("No blocks yet. Tap \"Add block\" to create your first hostel block.",
-                    modifier = Modifier.padding(padding))
+                MessageBox(
+                    if (canAdd) "No blocks yet. Tap \"Add block\" to create your first hostel block."
+                    else "No blocks are assigned to you yet. Ask the master.",
+                    modifier = Modifier.padding(padding)
+                )
             else -> LazyColumn(Modifier.padding(padding).fillMaxSize()) {
                 items(ui.blocks, key = { it.id }) { b ->
                     ListItem(
@@ -163,7 +179,7 @@ fun BlocksScreen(vm: BlocksViewModel, onBack: () -> Unit, onOpenBlock: (String) 
         }
     }
 
-    if (showAdd) {
+    if (canAdd && showAdd) {
         BlockFormDialog(
             title = "Add block",
             initial = null,
@@ -312,7 +328,11 @@ class BlockDetailViewModel(
 }
 
 @Composable
-fun BlockDetailScreen(vm: BlockDetailViewModel, onBack: () -> Unit) {
+fun BlockDetailScreen(
+    vm: BlockDetailViewModel,
+    onBack: () -> Unit,
+    canEditBlock: Boolean
+) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val host = remember { SnackbarHostState() }
     var showEdit by remember { mutableStateOf(false) }
@@ -340,15 +360,22 @@ fun BlockDetailScreen(vm: BlockDetailViewModel, onBack: () -> Unit) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text(block.name, style = MaterialTheme.typography.headlineSmall)
                                 Text("${blockTypeLabel(block.type)} • ${block.floors} floors")
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Active (visible to students)", Modifier.weight(1f))
-                                    Switch(
-                                        checked = block.isActive,
-                                        onCheckedChange = { vm.setActive(it) },
-                                        enabled = !ui.busy
+                                if (canEditBlock) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Active (visible to students)", Modifier.weight(1f))
+                                        Switch(
+                                            checked = block.isActive,
+                                            onCheckedChange = { vm.setActive(it) },
+                                            enabled = !ui.busy
+                                        )
+                                    }
+                                    OutlinedButton(onClick = { showEdit = true }) { Text("Edit block details") }
+                                } else {
+                                    Text(
+                                        "Only the master can rename or deactivate a block. You can add rooms and common areas.",
+                                        style = MaterialTheme.typography.bodySmall
                                     )
                                 }
-                                OutlinedButton(onClick = { showEdit = true }) { Text("Edit block details") }
                             }
                         }
                     }
@@ -406,7 +433,7 @@ fun BlockDetailScreen(vm: BlockDetailViewModel, onBack: () -> Unit) {
         }
     }
 
-    if (showEdit && ui.block != null) {
+    if (canEditBlock && showEdit && ui.block != null) {
         BlockFormDialog(
             title = "Edit block",
             initial = ui.block,

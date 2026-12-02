@@ -1,5 +1,6 @@
 package com.example.campusfix.ui.admin
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,7 +36,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.clickable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
@@ -46,6 +46,7 @@ import com.example.campusfix.data.model.SurveyQuestion
 import com.example.campusfix.data.repo.MasterDataRepo
 import com.example.campusfix.data.repo.SurveyInput
 import com.example.campusfix.data.repo.SurveyRepo
+import com.example.campusfix.domain.AdminScope
 import com.example.campusfix.ui.common.AppTextField
 import com.example.campusfix.ui.common.DropdownField
 import com.example.campusfix.ui.common.ScreenScaffold
@@ -81,7 +82,8 @@ data class CreateSurveyUiState(
 class CreateSurveyViewModel(
     private val admin: AppUser,
     private val repo: SurveyRepo,
-    private val master: MasterDataRepo
+    private val master: MasterDataRepo,
+    private val scope: AdminScope
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(CreateSurveyUiState())
@@ -89,8 +91,9 @@ class CreateSurveyViewModel(
 
     init {
         viewModelScope.launch {
-            val b = (master.getAllBlocks() as? AppResult.Success)?.data.orEmpty().filter { it.isActive }
-            _ui.update { it.copy(blocks = b) }
+            val b = (master.getAllBlocks() as? AppResult.Success)?.data.orEmpty()
+                .filter { it.isActive && scope.allows(it.id) }
+            _ui.update { it.copy(blocks = b, allStudents = scope.isMaster) }
         }
     }
 
@@ -116,8 +119,8 @@ class CreateSurveyViewModel(
         viewModelScope.launch {
             val input = SurveyInput(
                 title = s.title, description = s.description,
-                audience = if (s.allStudents) "all" else "block",
-                blockIds = if (s.allStudents) emptyList() else s.selectedBlocks.toList(),
+                audience = if (s.allStudents && scope.isMaster) "all" else "block",
+                blockIds = if (s.allStudents && scope.isMaster) emptyList() else s.selectedBlocks.toList(),
                 anonymous = s.anonymous,
                 questions = s.questions.mapIndexed { i, q -> q.copy(id = "q${i + 1}") },
                 endAfterDays = s.endDays.toIntOrNull()?.takeIf { it > 0 }
@@ -131,7 +134,11 @@ class CreateSurveyViewModel(
 }
 
 @Composable
-fun CreateSurveyScreen(vm: CreateSurveyViewModel, onBack: () -> Unit) {
+fun CreateSurveyScreen(
+    vm: CreateSurveyViewModel,
+    onBack: () -> Unit,
+    canTargetAll: Boolean
+) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     var editing by remember { mutableStateOf<Int?>(null) }     // -1 = adding
     if (ui.done) {
@@ -153,15 +160,19 @@ fun CreateSurveyScreen(vm: CreateSurveyViewModel, onBack: () -> Unit) {
             )
 
             Text("Who should answer?", style = MaterialTheme.typography.titleSmall)
-            Row(Modifier.fillMaxWidth().clickable { vm.onAudienceAll(true) }, verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = ui.allStudents, onClick = { vm.onAudienceAll(true) })
-                Text("All students")
+            if (canTargetAll) {
+                Row(Modifier.fillMaxWidth().clickable { vm.onAudienceAll(true) }, verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = ui.allStudents, onClick = { vm.onAudienceAll(true) })
+                    Text("All students")
+                }
+                Row(Modifier.fillMaxWidth().clickable { vm.onAudienceAll(false) }, verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = !ui.allStudents, onClick = { vm.onAudienceAll(false) })
+                    Text("Specific blocks")
+                }
+            } else {
+                Text("Only the students of the blocks you manage.", style = MaterialTheme.typography.bodySmall)
             }
-            Row(Modifier.fillMaxWidth().clickable { vm.onAudienceAll(false) }, verticalAlignment = Alignment.CenterVertically) {
-                RadioButton(selected = !ui.allStudents, onClick = { vm.onAudienceAll(false) })
-                Text("Specific blocks")
-            }
-            if (!ui.allStudents) {
+            if (!ui.allStudents || !canTargetAll) {
                 ui.blocks.forEach { b ->
                     Row(Modifier.fillMaxWidth().clickable { vm.toggleBlock(b.id) }, verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked = b.id in ui.selectedBlocks, onCheckedChange = { vm.toggleBlock(b.id) })

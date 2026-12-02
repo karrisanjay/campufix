@@ -155,12 +155,12 @@ fun ForgotPasswordScreen(onBack: () -> Unit) {
             Text("Can't remember your password?", style = MaterialTheme.typography.titleLarge)
             Text(
                 "Your login uses your registration number, so there is no email to send a link to. " +
-                        "Please visit or contact the hostel office / app admin and ask for an account reset.",
+                        "Please contact the hostel office. The office will ask the system administrator to reset your login.",
                 style = MaterialTheme.typography.bodyLarge
             )
             Text(
-                "The admin will remove your old login, and you can then register again with the same " +
-                        "registration number. Tickets from the old login stay with the old account.",
+                "After a reset you register again with the same registration number. " +
+                        "Tickets from the old login stay with the old account. Admins and technicians: ask the master.",
                 style = MaterialTheme.typography.bodyMedium
             )
             Text(

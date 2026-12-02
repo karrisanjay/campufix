@@ -66,6 +66,7 @@ fun LazyListScope.commentItems(
                 ).padding(12.dp)
         ) {
             val who = when (c.role) {
+                Role.MASTER -> " (Master)"
                 Role.ADMIN -> " (Admin)"
                 Role.TECHNICIAN -> " (Technician)"
                 else -> " (Student)"

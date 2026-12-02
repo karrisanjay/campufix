@@ -49,6 +49,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.example.campusfix.domain.AdminScope
 
 data class StudentsUiState(
     val students: List<AppUser> = emptyList(),
@@ -61,7 +62,8 @@ data class StudentsUiState(
 
 class StudentsViewModel(
     private val users: UserAdminRepo,
-    private val master: MasterDataRepo
+    private val master: MasterDataRepo,
+    private val scope: AdminScope
 ) : ViewModel() {
 
     private val _ui = MutableStateFlow(StudentsUiState())
@@ -71,7 +73,8 @@ class StudentsViewModel(
         _ui.update { it.copy(loading = it.students.isEmpty(), error = null) }
         viewModelScope.launch {
             val blocks = (master.getBlocks(hostelOnly = true) as? AppResult.Success)?.data.orEmpty()
-            when (val r = users.getUsers(Role.STUDENT, limit = 500)) {
+                .filter { scope.allows(it.id) }
+            when (val r = users.getStudents(scope, 500)) {
                 is AppResult.Success -> _ui.update { it.copy(students = r.data, hostelBlocks = blocks, loading = false) }
                 is AppResult.Error -> _ui.update { it.copy(loading = false, error = r.message) }
             }

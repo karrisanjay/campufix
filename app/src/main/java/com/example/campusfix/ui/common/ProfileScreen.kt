@@ -49,8 +49,10 @@ fun ProfileScreen(
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text("Login ID: ${user.regNo}")
+                    if (user.role == Role.ADMIN) Text("Blocks managed: ${user.blockIds.size}")
                     Text(
                         "Role: " + when (user.role) {
+                            Role.MASTER -> "Master"
                             Role.ADMIN -> "Admin / Warden"
                             Role.TECHNICIAN -> "Technician"
                             else -> "Student"

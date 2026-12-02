@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.example.campusfix.data.model.AppUser
 import com.example.campusfix.data.model.AuditLog
 import com.example.campusfix.data.repo.AuditRepo
 import com.example.campusfix.ui.common.LoadingBox
@@ -32,7 +33,7 @@ data class AuditUiState(
     val error: String? = null
 )
 
-class AuditLogViewModel(private val repo: AuditRepo) : ViewModel() {
+class AuditLogViewModel(private val repo: AuditRepo,private val admin: AppUser) : ViewModel() {
     private val _ui = MutableStateFlow(AuditUiState())
     val ui: StateFlow<AuditUiState> = _ui.asStateFlow()
 
@@ -43,7 +44,7 @@ class AuditLogViewModel(private val repo: AuditRepo) : ViewModel() {
     fun load() {
         _ui.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
-            when (val r = repo.latest(100)) {
+            when (val r = repo.latest(admin, 100)) {
                 is AppResult.Success -> _ui.update { it.copy(logs = r.data, loading = false) }
                 is AppResult.Error -> _ui.update { it.copy(loading = false, error = r.message) }
             }

@@ -27,14 +27,16 @@ import androidx.compose.ui.semantics.semantics
 fun AdminDashboardScreen(
     vm: AdminDashboardViewModel,
     adminName: String,
+    title: String,
+    isMaster: Boolean,
     onOpenTickets: () -> Unit,
-    actions: @Composable RowScope.() -> Unit = {}
+    actions: @Composable RowScope.() -> Unit = {},
+    noBlocks: Boolean = false
 ) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val data = remember(ui.last30, ui.active) { computeDashboard(ui.last30, ui.active) }
-
-    ScreenScaffold(title = "Dashboard", actions = actions) { padding ->
+    val data = remember(ui.last30, ui.active) { computeDashboard(ui.last30, ui.active, blockLimit = if (isMaster) 25 else 6) }
+    ScreenScaffold(title = title, actions = actions) { padding ->
         when {
             ui.loading -> LoadingBox(Modifier.padding(padding))
             ui.error != null && ui.last30.isEmpty() && ui.active.isEmpty() ->
@@ -44,12 +46,32 @@ fun AdminDashboardScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (noBlocks) {
+                    item {
+                        Card(
+                            Modifier.fillMaxWidth(),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                        ) {
+                            Text(
+                                "No blocks are assigned to you yet. Ask the master to assign your hostel blocks.",
+                                modifier = Modifier.padding(16.dp),
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                }
                 item {
                     Text(
                         "Welcome, ${adminName.substringBefore(' ')}",
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.semantics { heading() }
+                    )
+                }
+                item {
+                    Text(
+                        if (isMaster) "Showing all blocks combined." else "Showing only the blocks assigned to you.",
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
                 if (data.emergencies > 0) {
@@ -102,7 +124,7 @@ fun AdminDashboardScreen(
                     }
                 }
                 item { BarCard("By category (30 days)", data.byCategory) }
-                item { BarCard("By block (30 days)", data.byBlock) }
+                item { BarCard(if (isMaster) "By block, all blocks (30 days)" else "By block (30 days)", data.byBlock) }
                 item {
                     ChartCard("Technician leaderboard") {
                         if (data.leaders.isEmpty()) Text("No closed tickets yet.", style = MaterialTheme.typography.bodySmall)
