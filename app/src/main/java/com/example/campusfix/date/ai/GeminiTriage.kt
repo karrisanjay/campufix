@@ -122,6 +122,6 @@ class GeminiTriage {
     private companion object {
         const val TAG = "GeminiTriage"
         // Tried in order. Replace with a model listed in your Firebase AI Logic console if both fail.
-        val MODELS = listOf("gemini-2.5-flash", "gemini-3.5-flash")
+        val MODELS = listOf("gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite")
     }
 }
